@@ -64,7 +64,7 @@
       "j1": "Cata",
       "j2": "Pekita",
       "grupo": 0,
-      "llega": 27
+      "llega": 30
      },
      {
       "id": "c0e4",
@@ -74,9 +74,7 @@
      }
     ],
     "res": {},
-    "orden": 2,
-    "min": 12,
-    "minFinal": 17
+    "orden": 2
    },
    {
     "id": "niv2",
@@ -136,9 +134,7 @@
      }
     ],
     "res": {},
-    "orden": 2,
-    "min": 12,
-    "minFinal": 17
+    "orden": 2
    },
    {
     "id": "niv3",
