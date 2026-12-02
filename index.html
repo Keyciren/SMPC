@@ -1,4 +1,5 @@
 <!doctype html><html lang="es"><head><meta charset="utf-8"><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#06080A"><link rel="icon" href="icons/icon-192.png"><link rel="apple-touch-icon" href="icons/apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Pickle Club"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+</style></head><body>
 <!--pk-begin--><title>Torneo Santa María Pickle Club</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -357,18 +358,21 @@ function allMatches(S){S=S||state;
   });
   return L;
 }
+function durOf(m,P){const c=m.cat,L=m.kind==='F'||m.kind==='T',v=L?c.minFinal:c.min;return (v>0?v:(L?P.durFinal:P.dur))|0}
+function ordenOf(c,ci){return c.orden>0?c.orden:ci+1}
 function schedule(S){S=S||state;
-  /* Cada nivel tiene canchas propias, pero una cancha nunca queda vacía: si su nivel no tiene partido listo,
-     la usa otro nivel. En cada turno juegan primero las parejas que más esperan. Las finales van todas juntas al final. */
-  const P=S.programa, C=Math.max(1,Math.min(20,P.canchas|0)), items=allMatches(S), inicio=hm2min(P.inicio);
-  const isLong=m=>m.kind==='F'||m.kind==='T', ord={S:0,T:1,F:2};
+  /* Programa continuo por cancha: apenas una cancha se libera entra el partido de las parejas que más llevan esperando.
+     Cada nivel puede tener su propia duración y su orden de salida (al inicio parten los niveles con orden 1).
+     Ninguna cancha queda vacía si hay un partido listo. Las finales van todas juntas al cierre. */
+  const P=S.programa, C=Math.max(1,Math.min(20,P.canchas|0)), items=allMatches(S), inicio=hm2min(P.inicio), R=Math.max(0,P.descanso|0);
+  const ord={S:0,T:1};
   const cats=S.categorias.map((c,ci)=>({c,ci,items:items.filter(m=>m.ci===ci)})).filter(x=>x.items.length);
-  cats.forEach(x=>{let cap=0;for(let g=0;g<x.c.grupos;g++)cap+=Math.floor(teamsIn(x.c,g).length/2);x.cap=Math.max(2,cap);x.work=x.items.length;x.n=1;});
+  cats.forEach(x=>{let cap=0;for(let g=0;g<x.c.grupos;g++)cap+=Math.floor(teamsIn(x.c,g).length/2);x.cap=Math.max(2,cap);x.work=x.items.reduce((s,m)=>s+durOf(m,P),0);x.n=1;});
   const home=Array.from({length:C},()=>null);
   if(cats.length&&C>=cats.length){
     let free=C-cats.length;
     while(free>0){let best=null;cats.forEach(x=>{if(x.n<x.cap&&(!best||x.work/x.n>best.work/best.n))best=x});if(!best)break;best.n++;free--;}
-    let k=0; cats.forEach(x=>{for(let i=0;i<x.n;i++)home[k++]=[x.ci]});
+    let k=0; cats.slice().sort((a,b)=>ordenOf(a.c,a.ci)-ordenOf(b.c,b.ci)||a.ci-b.ci).forEach(x=>{for(let i=0;i<x.n;i++)home[k++]=[x.ci]});
   } else if(cats.length){
     const pools=Array.from({length:C},()=>({cis:[],work:0}));
     cats.slice().sort((a,b)=>b.work-a.work).forEach(x=>{const p=pools.reduce((m,q)=>q.work<m.work?q:m);p.cis.push(x.ci);p.work+=x.work;});
@@ -376,51 +380,56 @@ function schedule(S){S=S||state;
   }
   const finals=items.filter(m=>m.kind==='F'), rest=items.filter(m=>m.kind!=='F');
   const rng=seed=>()=>{seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
-  const run=rand=>{
-    let left=rest.slice(); const at={}, last={}, played={}, tie=new Map(), turns=[]; let t=0, guard=0;
+  const run=(rand,mode)=>{
+    let left=rest.slice(); const fc=Array(C).fill(inicio), endAt={}, last={}, played={}, tie=new Map(), slots=[]; let guard=0;
     left.forEach(m=>tie.set(m,rand?rand():0));
-    const score=m=>{ if(m.kind!=='G') return [0,ord[m.kind],m.copa==='oro'?0:1,0,0,0];
-      const w=m.teams.map(x=>last[x]===undefined?999:t-last[x]);
-      return [1, m.teams.some(x=>last[x]===t-1)?1:0, m.teams.reduce((s,x)=>s+(played[x]||0),0), -Math.min(w[0],w[1]), -(w[0]+w[1]), tie.get(m)]; };
-    const cmp=(a,b)=>{const A=score(a),B=score(b);for(let i=0;i<A.length;i++)if(A[i]!==B[i])return A[i]-B[i];return 0};
-    while(left.length&&guard++<900){
-      const ready=left.filter(m=>m.kind==='G'||m.deps.every(u=>at[u]!==undefined&&at[u]<t));
-      const busy=new Set(), used=new Set(), pick=Array(C).fill(null);
-      const free=m=>!used.has(m)&&!m.teams.some(x=>busy.has(x));
-      const take=(k,m)=>{pick[k]=m;used.add(m);m.teams.forEach(x=>busy.add(x));};
-      for(let k=0;k<C;k++){ if(!home[k]) continue; const c=ready.filter(m=>free(m)&&home[k].includes(m.ci)).sort(cmp); if(c[0]) take(k,c[0]); }
-      for(let k=0;k<C;k++){ if(pick[k]) continue; const c=ready.filter(free); if(!c.length) continue;
-        const rem={}; left.forEach(m=>rem[m.ci]=(rem[m.ci]||0)+1); c.sort((a,b)=>rem[b.ci]-rem[a.ci]||cmp(a,b)); take(k,c[0]); }
-      const pk=[]; pick.forEach((m,k)=>{if(m){pk.push({m,court:k+1});at[m.uid]=t;m.teams.forEach(x=>{last[x]=t;played[x]=(played[x]||0)+1})}});
-      turns.push(pk); left=left.filter(m=>!used.has(m)); t++;
+    const rdy=x=>last[x]===undefined?inicio:last[x]+R;
+    const depEnd=m=>m.kind==='G'?inicio:Math.max(inicio,...m.deps.map(u=>endAt[u]===undefined?Infinity:endAt[u]+R));
+    const score=(m,T)=>{ if(m.kind!=='G') return [mode&2?2:0,ord[m.kind],m.copa==='oro'?0:1,0,0,0,0];
+      const w=m.teams.map(x=>T-(last[x]===undefined?inicio:last[x]));
+      const pl=m.teams.reduce((s,x)=>s+(played[x]||0),0), o=ordenOf(m.cat,m.ci);
+      const bb=Math.min(w[0],w[1])<5&&m.teams.some(x=>played[x])?1:0;
+      return mode&1?[1+bb,pl,-Math.min(w[0],w[1]),o,-(w[0]+w[1]),tie.get(m),0]:[1+bb,-Math.min(w[0],w[1]),pl,o,-(w[0]+w[1]),tie.get(m),0]; };
+    const cmpAt=T=>(a,b)=>{const A=score(a,T),B=score(b,T);for(let i=0;i<A.length;i++)if(A[i]!==B[i])return A[i]-B[i];return 0};
+    while(left.length&&guard++<3000){
+      const T=Math.min(...fc), K=[]; fc.forEach((f,k)=>{if(f===T)K.push(k)});
+      const ready=left.filter(m=>depEnd(m)<=T&&m.teams.every(x=>rdy(x)<=T)).sort(cmpAt(T));
+      const busy=new Set(), pick=[];
+      for(const m of ready){ if(pick.length>=K.length) break; if(m.teams.some(x=>busy.has(x))) continue; pick.push(m); m.teams.forEach(x=>busy.add(x)); }
+      const freeK=K.slice();
+      pick.forEach(m=>{let j=freeK.findIndex(k=>home[k]&&home[k].includes(m.ci)); if(j<0) j=freeK.findIndex(k=>!home[k]||!pick.some(p=>p!==m&&home[k].includes(p.ci))); if(j<0) j=0;
+        const k=freeK.splice(j,1)[0], d=durOf(m,P); slots.push({m,court:k+1,start:T,end:T+d}); endAt[m.uid]=T+d;
+        m.teams.forEach(x=>{last[x]=T+d;played[x]=(played[x]||0)+1}); fc[k]=T+d+R; });
+      if(freeK.length){ const fut=[]; left.forEach(m=>{if(pick.includes(m))return; const t=Math.max(depEnd(m),...m.teams.map(rdy)); if(t>T&&t<Infinity) fut.push(t)}); fc.forEach(f=>{if(f>T)fut.push(f)});
+        const nx=fut.length?Math.min(...fut):T+1; freeK.forEach(k=>fc[k]=nx); }
+      left=left.filter(m=>!pick.includes(m));
     }
-    const tl={}; turns.forEach((pk,ti)=>pk.forEach(({m})=>{if(m.kind==='G')m.teams.forEach(x=>(tl[x]=tl[x]||[]).push(ti))}));
-    let maxGap=0,sq=0,n=0,sum=0; const gaps=[];
-    Object.values(tl).forEach(L=>{for(let i=1;i<L.length;i++){const g=L[i]-L[i-1]-1;gaps.push(g);sum+=g;n++;if(g>maxGap)maxGap=g;}});
-    const avg=n?sum/n:0; gaps.forEach(g=>sq+=(g-avg)*(g-avg));
-    return {turns,cost:[turns.length,maxGap,sq]};
+    const tl={}; slots.forEach(s=>{if(s.m.kind==='G')s.m.teams.forEach(x=>(tl[x]=tl[x]||[]).push(s))});
+    let maxGap=0,sum=0; Object.values(tl).forEach(L=>{L.sort((a,b)=>a.start-b.start); let prev=inicio; L.forEach(s=>{const g=s.start-prev; sum+=g; if(g>maxGap)maxGap=g; prev=s.end;});});
+    const fin=slots.length?Math.max(...slots.map(s=>s.end)):inicio;
+    return {slots,fc,endAt,cost:[fin,maxGap,sum]};
   };
-  let best=run(null);
-  for(let k=0;k<80;k++){const r=run(rng(9173+k)),A=r.cost,B=best.cost; if(A[0]<B[0]||(A[0]===B[0]&&(A[1]<B[1]||(A[1]===B[1]&&A[2]<B[2]-1e-9)))) best=r;}
-  const turns=best.turns.slice();
+  const better=(A,B)=>{for(let i=0;i<A.length;i++){if(A[i]<B[i]-1e-9)return true;if(A[i]>B[i]+1e-9)return false}return false};
+  let best=run(null,0); for(let md=1;md<4;md++){const r=run(null,md); if(better(r.cost,best.cost)) best=r;}
+  for(let k=0;k<60;k++){const r=run(rng(9173+k),k%4); if(better(r.cost,best.cost)) best=r;}
+  const slots=best.slots.slice();
+  let tf=Math.max(inicio,...best.fc.map(f=>f), ...finals.map(m=>Math.max(...m.deps.map(u=>best.endAt[u]===undefined?inicio:best.endAt[u]+R))));
+  if(!best.slots.length) tf=inicio;
   for(let i=0;i<finals.length;i+=C){
-    const chunk=finals.slice(i,i+C), taken=new Set(), pk=[];
-    chunk.forEach(m=>{let k=home.findIndex((h,j)=>h&&h.includes(m.ci)&&!taken.has(j)); if(k<0) k=[...Array(C).keys()].find(j=>!taken.has(j)); taken.add(k); pk.push({m,court:k+1});});
-    turns.push(pk);
+    const chunk=finals.slice(i,i+C), taken=new Set(); let len=0;
+    chunk.forEach(m=>{let k=home.findIndex((h,j)=>h&&h.includes(m.ci)&&!taken.has(j)); if(k<0) k=[...Array(C).keys()].find(j=>!taken.has(j)); taken.add(k); const d=durOf(m,P); len=Math.max(len,d); slots.push({m,court:k+1,start:tf,end:tf+d});});
+    tf+=len+R;
   }
-  const map={}, rows=[], slots=[]; let cur=inicio;
-  turns.forEach((pk,ti)=>{
-    const len=pk.length?Math.max(...pk.map(({m})=>isLong(m)?P.durFinal:P.dur)):P.dur;
-    if(pk.length){ pk.forEach(({m,court})=>{const s={m,court,start:cur,end:cur+(isLong(m)?P.durFinal:P.dur)};slots.push(s);map[m.uid]={start:cur,court,turn:rows.length+1};});
-      rows.push({t:rows.length,start:cur,end:cur+len,matches:pk.map(({m,court})=>Object.assign(Object.create(m),{court}))}); }
-    cur+=len+P.descanso;
-  });
-  const fin=rows.length?Math.max(...rows.map(r=>r.end)):inicio, limite=inicio+P.horas*60;
+  slots.sort((a,b)=>a.start-b.start||a.court-b.court);
+  const map={}, rows=[];
+  slots.forEach(s=>{let r=rows[rows.length-1]; if(!r||r.start!==s.start){r={t:rows.length,start:s.start,end:s.end,matches:[]};rows.push(r);} r.end=Math.max(r.end,s.end); r.matches.push(Object.assign(Object.create(s.m),{court:s.court,end:s.end})); map[s.m.uid]={start:s.start,court:s.court,turn:r.t+1,end:s.end};});
+  const fin=slots.length?Math.max(...slots.map(s=>s.end)):inicio, limite=inicio+P.horas*60;
   const courtLabel={}; home.forEach((h,k)=>courtLabel[k+1]=h?h.map(ci=>S.categorias[ci].nombre).join(' + '):'');
-  const esperas=S.categorias.map(c=>{const g={};slots.filter(s=>s.m.cat===c&&s.m.kind==='G').forEach(s=>s.m.teams.forEach(x=>(g[x]=g[x]||[]).push(s)));
+  const esperas=S.categorias.map((c,ci)=>{const g={};slots.filter(s=>s.m.cat===c&&s.m.kind==='G').forEach(s=>s.m.teams.forEach(x=>(g[x]=g[x]||[]).push(s)));
     const gaps=[];Object.values(g).forEach(L=>{L.sort((a,b)=>a.start-b.start);for(let i=1;i<L.length;i++)gaps.push(L[i].start-L[i-1].end)});
     const firsts=Object.values(g).map(L=>L[0].start);
-    return {c,n:gaps.length,prom:gaps.length?Math.round(gaps.reduce((a,b)=>a+b,0)/gaps.length):0,min:gaps.length?Math.min(...gaps):0,max:gaps.length?Math.max(...gaps):0,primero:firsts.length?Math.max(...firsts)-inicio:0};}).filter(e=>e.n);
+    const lasts=Object.values(g).map(L=>L[L.length-1].end);
+    return {c,n:gaps.length,dur:durOf({cat:c,kind:'G'},P),orden:ordenOf(c,ci),prom:gaps.length?Math.round(gaps.reduce((a,b)=>a+b,0)/gaps.length):0,min:gaps.length?Math.min(...gaps):0,max:gaps.length?Math.max(...gaps):0,primero:firsts.length?Math.max(...firsts)-inicio:0,ultimo:lasts.length?Math.max(...lasts):inicio};}).filter(e=>e.n);
   const count={G:0,S:0,T:0,F:0}; items.forEach(m=>count[m.kind]++);
   return {rows,fin,inicio,limite,diff:limite-fin,map,total:items.length,C,count,courtLabel,esperas,seguidos:0};
 }
@@ -637,9 +646,11 @@ function vPrograma(){
     ${inp('dur','Minutos por partido','number','min="5" max="90" inputmode="numeric"')}
     ${inp('descanso','Descanso entre partidos','number','min="0" max="30" inputmode="numeric"')}
     ${inp('durFinal','Minutos por final','number','min="5" max="90" inputmode="numeric"')}
-  </div><p class="hint">Cada turno dura ${P.dur} minutos de juego más ${P.descanso} de descanso. Cada nivel tiene sus canchas, pero ninguna queda vacía: si un nivel no tiene partido listo, otro nivel usa esa cancha. En cada turno entran primero las parejas que llevan más tiempo esperando y menos partidos jugados, y se evita que una pareja juegue dos turnos seguidos. Las semifinales parten cuando ese nivel termina sus grupos, y todas las finales se juegan juntas al cierre.</p></div>`;
-  const stats=`<div class="stats"><div class="stat"><b>${S.count.G}</b><span>Fase de grupos</span></div><div class="stat"><b>${S.count.S}</b><span>Semifinales</span></div><div class="stat"><b>${S.count.T}</b><span>Por el 3er lugar</span></div><div class="stat"><b>${S.count.F}</b><span>Finales</span></div><div class="stat"><b>${S.rows.length}</b><span>Turnos</span></div><div class="stat"><b>${S.C}</b><span>Canchas</span></div></div>`
-    +(S.esperas.length?`<section class="box"><div class="gh"><h2>Espera entre partidos</h2><span class="prog">Fase de grupos</span></div><div class="scroll"><table class="std"><thead><tr><th>#</th><th>Nivel</th><th>Promedio</th><th>Mínima</th><th>Máxima</th><th>Última en empezar</th></tr></thead><tbody>${S.esperas.map((e,i)=>`<tr><td>${i+1}</td><td>${esc(e.c.nombre)}</td><td>${e.prom} min</td><td>${e.min} min</td><td>${e.max} min</td><td>${min2hm(S.inicio+e.primero)}</td></tr>`).join('')}</tbody></table></div><p class="hint">Tiempo entre que una pareja termina un partido y empieza el siguiente. Mientras más cerca estén la mínima y la máxima, más pareja es la espera para todos.</p></section>`:'');
+  </div><p class="hint">Apenas se libera una cancha (y pasan ${P.descanso} min de descanso) entra el partido de las parejas que llevan más tiempo esperando, así ninguna cancha queda vacía y las esperas quedan parejas. Al inicio salen primero los niveles con orden 1. Las semifinales parten cuando ese nivel termina sus grupos, y todas las finales se juegan juntas al cierre.</p></div>`;
+  const nOrd=state.categorias.length, lin=(c,ci,f,v,ph)=>`<input class="inp" type="number" min="5" max="90" inputmode="numeric" style="max-width:5.5rem" data-lf="${c.id}|${f}" value="${c[f]>0?c[f]:''}" placeholder="${ph}" aria-label="${f==='min'?'Minutos por partido':'Minutos por final y 3er lugar'} ${esc(c.nombre)}"${dis()}>`;
+  const porNivel=`<div class="box"><h2>Orden y duración por nivel</h2><div class="scroll"><table class="std lvtab"><thead><tr><th>Nivel</th><th>Sale a jugar</th><th>Min. por partido</th><th>Min. final y 3er lugar</th></tr></thead><tbody>${state.categorias.map((c,ci)=>`<tr><td>${esc(c.nombre)}</td><td><select class="inp" style="max-width:7rem" data-lf="${c.id}|orden" aria-label="Orden de salida ${esc(c.nombre)}"${dis()}>${Array.from({length:nOrd},(_,i)=>`<option value="${i+1}"${ordenOf(c,ci)===i+1?' selected':''}>${i+1}º</option>`).join('')}</select></td><td>${lin(c,ci,'min',c.min,P.dur)}</td><td>${lin(c,ci,'minFinal',c.minFinal,P.durFinal)}</td></tr>`).join('')}</tbody></table></div><p class="hint">Los niveles con orden 1 parten jugando y luego entran los demás. Si un nivel suele jugar más rápido, baja sus minutos: el programa usa esa duración para calcular las horas. En blanco usa los minutos generales.</p></div>`;
+  const stats=`<div class="stats"><div class="stat"><b>${S.count.G}</b><span>Fase de grupos</span></div><div class="stat"><b>${S.count.S}</b><span>Semifinales</span></div><div class="stat"><b>${S.count.T}</b><span>Por el 3er lugar</span></div><div class="stat"><b>${S.count.F}</b><span>Finales</span></div><div class="stat"><b>${S.total}</b><span>Partidos</span></div><div class="stat"><b>${S.C}</b><span>Canchas</span></div></div>`
+    +(S.esperas.length?`<section class="box"><div class="gh"><h2>Espera entre partidos</h2><span class="prog">Fase de grupos</span></div><div class="scroll"><table class="std"><thead><tr><th>Sale</th><th>Nivel</th><th>Partido</th><th>Promedio</th><th>Mínima</th><th>Máxima</th><th>Última en empezar</th><th>Termina grupos</th></tr></thead><tbody>${S.esperas.map((e,i)=>`<tr><td>${e.orden}º</td><td>${esc(e.c.nombre)}</td><td>${e.dur} min</td><td>${e.prom} min</td><td>${e.min} min</td><td>${e.max} min</td><td>${min2hm(S.inicio+e.primero)}</td><td>${min2hm(e.ultimo)}</td></tr>`).join('')}</tbody></table></div><p class="hint">Tiempo entre que una pareja termina un partido y empieza el siguiente. Mientras más cerca estén la mínima y la máxima, más pareja es la espera para todos.</p></section>`:'');
   const cell=m=>{
     const c=m.cat, cop=m.copa==='plata'?'Plata':'Oro';
     let ph,vs,res='';
@@ -652,8 +663,11 @@ function vPrograma(){
     return `<div class="cell k-${m.kind} ${m.copa||''}"><span class="ph"><b>${esc(c.nombre)}</b> · ${ph}</span><span class="vs">${vs}</span>${res?`<span class="res">Resultado ${res}</span>`:''}</div>`;
   };
   const head=`<tr><th>Hora</th>${Array.from({length:S.C},(_,i)=>`<th>Cancha ${i+1}<br><span style="color:var(--gold);letter-spacing:.04em;text-transform:none">${esc(S.courtLabel[i+1]||'Libre')}</span></th>`).join('')}</tr>`;
-  const body=S.rows.map(r=>`<tr${r.start>=S.limite?' style="opacity:.6"':''}><td class="hr"><b>${min2hm(r.start)}</b><span>Turno ${r.t+1}</span></td>${Array.from({length:S.C},(_,i)=>{const m=r.matches.find(x=>x.court===i+1);return `<td>${m?cell(m):''}</td>`}).join('')}</tr>`).join('');
-  return `${st}${stats}${cfg}<section class="box"><div class="gh"><h2>Programa por cancha</h2><span class="prog">${S.total} partidos</span></div>
+  const body=S.rows.map(r=>`<tr${r.start>=S.limite?' style="opacity:.6"':''}><td class="hr"><b>${min2hm(r.start)}</b></td>${Array.from({length:S.C},(_,i)=>{const m=r.matches.find(x=>x.court===i+1);
+    if(m) return `<td>${cell(m)}<span class="hint" style="display:block;margin:.2rem 0 0;font-size:.72rem">hasta ${min2hm(m.end)}</span></td>`;
+    const on=S.rows.some(q=>q.start<r.start&&q.matches.some(x=>x.court===i+1&&x.end>r.start));
+    return `<td>${on?'<span class="hint" style="font-size:.72rem">↑ en juego</span>':''}</td>`}).join('')}</tr>`).join('');
+  return `${st}${stats}${cfg}${porNivel}<section class="box"><div class="gh"><h2>Programa por cancha</h2><span class="prog">${S.total} partidos</span></div>
     <div class="scroll"><table class="ptab"><thead>${head}</thead><tbody>${body}</tbody></table></div></section>`;
 }
 
@@ -701,6 +715,9 @@ app.addEventListener('change',e=>{
   if(t.dataset.pf){const k=t.dataset.pf,P=state.programa;
     if(k==='inicio'){if(/^\d{1,2}:\d{2}$/.test(t.value))P.inicio=t.value}
     else{const n=parseFloat(t.value); if(!isNaN(n)&&n>=0)P[k]=k==='horas'?n:Math.round(n)}
+    commit();render();return;}
+  if(t.dataset.lf){const [id,f]=t.dataset.lf.split('|'),c=state.categorias.find(x=>x.id===id); if(!c) return; const n=parseInt(t.value);
+    if(f==='orden'){c.orden=n>0?n:undefined} else {if(n>=5&&n<=90)c[f]=n; else delete c[f]}
     commit();render();return;}
   const c=cat(); if(!c) return;
   if(t.dataset.f){setField(c,t.dataset.f,t.value,t)}

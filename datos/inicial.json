@@ -72,7 +72,10 @@
       "grupo": 0
      }
     ],
-    "res": {}
+    "res": {},
+    "orden": 2,
+    "min": 12,
+    "minFinal": 17
    },
    {
     "id": "niv2",
@@ -131,7 +134,10 @@
       "grupo": 0
      }
     ],
-    "res": {}
+    "res": {},
+    "orden": 2,
+    "min": 12,
+    "minFinal": 17
    },
    {
     "id": "niv3",
@@ -196,7 +202,8 @@
       "grupo": 0
      }
     ],
-    "res": {}
+    "res": {},
+    "orden": 1
    },
    {
     "id": "niv4",
@@ -261,7 +268,8 @@
       "grupo": 0
      }
     ],
-    "res": {}
+    "res": {},
+    "orden": 1
    }
   ]
  },
