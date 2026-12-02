@@ -662,7 +662,7 @@ function vPrograma(){
       if(x.ev&&x.ev.done) res=`${x.ev.pa}–${x.ev.pb}`;}
     return `<div class="cell k-${m.kind} ${m.copa||''}"><span class="ph"><b>${esc(c.nombre)}</b> · ${ph}</span><span class="vs">${vs}</span>${res?`<span class="res">Resultado ${res}</span>`:''}</div>`;
   };
-  const head=`<tr><th>Hora</th>${Array.from({length:S.C},(_,i)=>`<th>Cancha ${i+1}<br><span style="color:var(--gold);letter-spacing:.04em;text-transform:none">${esc(S.courtLabel[i+1]||'Libre')}</span></th>`).join('')}</tr>`;
+  const head=`<tr><th>Hora</th>${Array.from({length:S.C},(_,i)=>`<th>Cancha ${i+1}</th>`).join('')}</tr>`;
   const body=S.rows.map(r=>`<tr${r.start>=S.limite?' style="opacity:.6"':''}><td class="hr"><b>${min2hm(r.start)}</b></td>${Array.from({length:S.C},(_,i)=>{const m=r.matches.find(x=>x.court===i+1);
     if(m) return `<td>${cell(m)}<span class="hint" style="display:block;margin:.2rem 0 0;font-size:.72rem">hasta ${min2hm(m.end)}</span></td>`;
     const on=S.rows.some(q=>q.start<r.start&&q.matches.some(x=>x.court===i+1&&x.end>r.start));
