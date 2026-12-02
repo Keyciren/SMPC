@@ -365,7 +365,8 @@ function schedule(S){S=S||state;
      Cada nivel puede tener su propia duración y su orden de salida (al inicio parten los niveles con orden 1).
      Ninguna cancha queda vacía si hay un partido listo. Las finales van todas juntas al cierre. */
   const P=S.programa, C=Math.max(1,Math.min(20,P.canchas|0)), items=allMatches(S), inicio=hm2min(P.inicio), R=Math.max(0,P.descanso|0);
-  const ord={S:0,T:1};
+  const ord={S:0,T:1}, arr={};
+  S.categorias.forEach(c=>c.equipos.forEach(e=>{if(e.llega>0)arr[c.id+e.id]=inicio+e.llega}));
   const cats=S.categorias.map((c,ci)=>({c,ci,items:items.filter(m=>m.ci===ci)})).filter(x=>x.items.length);
   cats.forEach(x=>{let cap=0;for(let g=0;g<x.c.grupos;g++)cap+=Math.floor(teamsIn(x.c,g).length/2);x.cap=Math.max(2,cap);x.work=x.items.reduce((s,m)=>s+durOf(m,P),0);x.n=1;});
   const home=Array.from({length:C},()=>null);
@@ -383,10 +384,10 @@ function schedule(S){S=S||state;
   const run=(rand,mode)=>{
     let left=rest.slice(); const fc=Array(C).fill(inicio), endAt={}, last={}, played={}, tie=new Map(), slots=[]; let guard=0;
     left.forEach(m=>tie.set(m,rand?rand():0));
-    const rdy=x=>last[x]===undefined?inicio:last[x]+R;
+    const rdy=x=>last[x]===undefined?(arr[x]||inicio):last[x]+R;
     const depEnd=m=>m.kind==='G'?inicio:Math.max(inicio,...m.deps.map(u=>endAt[u]===undefined?Infinity:endAt[u]+R));
     const score=(m,T)=>{ if(m.kind!=='G') return [mode&2?2:0,ord[m.kind],m.copa==='oro'?0:1,0,0,0,0];
-      const w=m.teams.map(x=>T-(last[x]===undefined?inicio:last[x]));
+      const w=m.teams.map(x=>T-(last[x]===undefined?(arr[x]||inicio):last[x]));
       const pl=m.teams.reduce((s,x)=>s+(played[x]||0),0), o=ordenOf(m.cat,m.ci);
       const bb=Math.min(w[0],w[1])<5&&m.teams.some(x=>played[x])?1:0;
       return mode&1?[1+bb,pl,-Math.min(w[0],w[1]),o,-(w[0]+w[1]),tie.get(m),0]:[1+bb,-Math.min(w[0],w[1]),pl,o,-(w[0]+w[1]),tie.get(m),0]; };
@@ -404,8 +405,8 @@ function schedule(S){S=S||state;
         const nx=fut.length?Math.min(...fut):T+1; freeK.forEach(k=>fc[k]=nx); }
       left=left.filter(m=>!pick.includes(m));
     }
-    const tl={}; slots.forEach(s=>{if(s.m.kind==='G')s.m.teams.forEach(x=>(tl[x]=tl[x]||[]).push(s))});
-    let maxGap=0,sum=0; Object.values(tl).forEach(L=>{L.sort((a,b)=>a.start-b.start); let prev=inicio; L.forEach(s=>{const g=s.start-prev; sum+=g; if(g>maxGap)maxGap=g; prev=s.end;});});
+    const tl={}; slots.forEach(s=>{if(s.m.kind==='G')s.m.teams.forEach(x=>(tl[x]=tl[x]||[]).push(s))}); const s0key=L=>Object.keys(tl).find(k=>tl[k]===L);
+    let maxGap=0,sum=0; Object.values(tl).forEach(L=>{L.sort((a,b)=>a.start-b.start); let prev=arr[s0key(L)]||inicio; L.forEach(s=>{const g=s.start-prev; sum+=g; if(g>maxGap)maxGap=g; prev=s.end;});});
     const fin=slots.length?Math.max(...slots.map(s=>s.end)):inicio;
     return {slots,fc,endAt,cost:[fin,maxGap,sum]};
   };
@@ -648,6 +649,11 @@ function vPrograma(){
     ${inp('durFinal','Minutos por final','number','min="5" max="90" inputmode="numeric"')}
   </div><p class="hint">Apenas se libera una cancha (y pasan ${P.descanso} min de descanso) entra el partido de las parejas que llevan más tiempo esperando, así ninguna cancha queda vacía y las esperas quedan parejas. Al inicio salen primero los niveles con orden 1. Las semifinales parten cuando ese nivel termina sus grupos, y todas las finales se juegan juntas al cierre.</p></div>`;
   const nOrd=state.categorias.length, lin=(c,ci,f,v,ph)=>`<input class="inp" type="number" min="5" max="90" inputmode="numeric" style="max-width:5.5rem" data-lf="${c.id}|${f}" value="${c[f]>0?c[f]:''}" placeholder="${ph}" aria-label="${f==='min'?'Minutos por partido':'Minutos por final y 3er lugar'} ${esc(c.nombre)}"${dis()}>`;
+  const tarde=[]; state.categorias.forEach(c=>c.equipos.forEach(e=>{if(e.llega>0)tarde.push({c,e})}));
+  const libres=[]; state.categorias.forEach(c=>c.equipos.forEach(e=>{if(!(e.llega>0))libres.push(`<option value="${c.id}|${e.id}">${esc(teamName(c,e.id))} · ${esc(c.nombre)}</option>`)}));
+  const llegan=`<div class="box"><h2>Parejas que llegan más tarde</h2>${tarde.length?`<div class="scroll"><table class="std lvtab"><thead><tr><th>Pareja</th><th>Nivel</th><th>Puede jugar desde</th><th></th></tr></thead><tbody>${tarde.map(({c,e})=>`<tr><td>${esc(teamName(c,e.id))}</td><td>${esc(c.nombre)}</td><td><input class="inp" type="time" style="max-width:9rem" data-ll="${c.id}|${e.id}" value="${min2hm(hm2min(P.inicio)+e.llega)}" aria-label="Hora de llegada ${esc(teamName(c,e.id))}"${dis()}></td><td>${editable?`<button class="x" data-act="llegaDel" data-id="${c.id}|${e.id}" aria-label="Quitar">×</button>`:''}</td></tr>`).join('')}</tbody></table></div>`:''}
+    ${editable&&libres.length?`<div class="row"><select id="llegaSel" class="inp" style="max-width:24rem" aria-label="Pareja que llega tarde">${libres.join('')}</select><button class="btn ghost small" data-act="llegaAdd">+ Llega más tarde</button></div>`:''}
+    <p class="hint">Estas parejas no juegan antes de su hora. Al agregarlas quedan fuera de la primera ronda de su nivel; puedes cambiar la hora.</p></div>`;
   const porNivel=`<div class="box"><h2>Orden y duración por nivel</h2><div class="scroll"><table class="std lvtab"><thead><tr><th>Nivel</th><th>Sale a jugar</th><th>Min. por partido</th><th>Min. final y 3er lugar</th></tr></thead><tbody>${state.categorias.map((c,ci)=>`<tr><td>${esc(c.nombre)}</td><td><select class="inp" style="max-width:7rem" data-lf="${c.id}|orden" aria-label="Orden de salida ${esc(c.nombre)}"${dis()}>${Array.from({length:nOrd},(_,i)=>`<option value="${i+1}"${ordenOf(c,ci)===i+1?' selected':''}>${i+1}º</option>`).join('')}</select></td><td>${lin(c,ci,'min',c.min,P.dur)}</td><td>${lin(c,ci,'minFinal',c.minFinal,P.durFinal)}</td></tr>`).join('')}</tbody></table></div><p class="hint">Los niveles con orden 1 parten jugando y luego entran los demás. Si un nivel suele jugar más rápido, baja sus minutos: el programa usa esa duración para calcular las horas. En blanco usa los minutos generales.</p></div>`;
   const stats=`<div class="stats"><div class="stat"><b>${S.count.G}</b><span>Fase de grupos</span></div><div class="stat"><b>${S.count.S}</b><span>Semifinales</span></div><div class="stat"><b>${S.count.T}</b><span>Por el 3er lugar</span></div><div class="stat"><b>${S.count.F}</b><span>Finales</span></div><div class="stat"><b>${S.total}</b><span>Partidos</span></div><div class="stat"><b>${S.C}</b><span>Canchas</span></div></div>`
     +(S.esperas.length?`<section class="box"><div class="gh"><h2>Espera entre partidos</h2><span class="prog">Fase de grupos</span></div><div class="scroll"><table class="std"><thead><tr><th>Sale</th><th>Nivel</th><th>Partido</th><th>Promedio</th><th>Mínima</th><th>Máxima</th><th>Última en empezar</th><th>Termina grupos</th></tr></thead><tbody>${S.esperas.map((e,i)=>`<tr><td>${e.orden}º</td><td>${esc(e.c.nombre)}</td><td>${e.dur} min</td><td>${e.prom} min</td><td>${e.min} min</td><td>${e.max} min</td><td>${min2hm(S.inicio+e.primero)}</td><td>${min2hm(e.ultimo)}</td></tr>`).join('')}</tbody></table></div><p class="hint">Tiempo entre que una pareja termina un partido y empieza el siguiente. Mientras más cerca estén la mínima y la máxima, más pareja es la espera para todos.</p></section>`:'');
@@ -667,7 +673,7 @@ function vPrograma(){
     if(m) return `<td>${cell(m)}<span class="hint" style="display:block;margin:.2rem 0 0;font-size:.72rem">hasta ${min2hm(m.end)}</span></td>`;
     const on=S.rows.some(q=>q.start<r.start&&q.matches.some(x=>x.court===i+1&&x.end>r.start));
     return `<td>${on?'<span class="hint" style="font-size:.72rem">↑ en juego</span>':''}</td>`}).join('')}</tr>`).join('');
-  return `${st}${stats}${cfg}${porNivel}<section class="box"><div class="gh"><h2>Programa por cancha</h2><span class="prog">${S.total} partidos</span></div>
+  return `${st}${stats}${cfg}${porNivel}${llegan}<section class="box"><div class="gh"><h2>Programa por cancha</h2><span class="prog">${S.total} partidos</span></div>
     <div class="scroll"><table class="ptab"><thead>${head}</thead><tbody>${body}</tbody></table></div></section>`;
 }
 
@@ -693,6 +699,12 @@ app.addEventListener('click',e=>{
   if(a==='exp'){exportar(b.dataset.kind,b.dataset.src);return}
   if(a==='bkExp'){exportarRespaldo();return}
   if(a==='bkGo'&&pendingImport&&editable){const j=pendingImport;pendingImport=null;confirmAct=null;state=normS(j.actual);guardarHistorialImport(j.historial).then(()=>{commit();ui.cat=state.categorias[0]?state.categorias[0].id:null;render();setToast('Copia cargada.')});return}
+  if((a==='llegaAdd'||a==='llegaDel')&&editable){const v=a==='llegaAdd'?(document.getElementById('llegaSel')||{}).value:b.dataset.id; if(!v) return;
+    const [cid,tid]=v.split('|'),c=state.categorias.find(x=>x.id===cid),e=c&&c.equipos.find(x=>x.id===tid); if(!e) return;
+    if(a==='llegaDel') delete e.llega;
+    else{ const S=SCHED||schedule(), P=state.programa, ini=hm2min(P.inicio); let first=Infinity; Object.entries(S.map).forEach(([u,w])=>{if(u.startsWith(c.id+'|')&&w.start<first)first=w.start});
+      if(first===Infinity) first=ini; e.llega=Math.max(1,first-ini+durOf({cat:c,kind:'G'},P)+(P.descanso|0)); }
+    commit();render();return}
   if(a==='hsel'){ui.hist=b.dataset.id;confirmAct=null;render();window.scrollTo(0,0);return}
   if(a==='hback'){ui.hist=null;confirmAct=null;render();return}
   if(!editable) return;
@@ -716,6 +728,8 @@ app.addEventListener('change',e=>{
     if(k==='inicio'){if(/^\d{1,2}:\d{2}$/.test(t.value))P.inicio=t.value}
     else{const n=parseFloat(t.value); if(!isNaN(n)&&n>=0)P[k]=k==='horas'?n:Math.round(n)}
     commit();render();return;}
+  if(t.dataset.ll){const [cid,tid]=t.dataset.ll.split('|'),c=state.categorias.find(x=>x.id===cid),e=c&&c.equipos.find(x=>x.id===tid); if(!e||!/^\d{1,2}:\d{2}$/.test(t.value)) return;
+    const off=hm2min(t.value)-hm2min(state.programa.inicio); if(off>0)e.llega=off; else delete e.llega; commit();render();return;}
   if(t.dataset.lf){const [id,f]=t.dataset.lf.split('|'),c=state.categorias.find(x=>x.id===id); if(!c) return; const n=parseInt(t.value);
     if(f==='orden'){c.orden=n>0?n:undefined} else {if(n>=5&&n<=90)c[f]=n; else delete c[f]}
     commit();render();return;}

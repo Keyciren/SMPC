@@ -63,7 +63,8 @@
       "id": "c0e3",
       "j1": "Cata",
       "j2": "Pekita",
-      "grupo": 0
+      "grupo": 0,
+      "llega": 27
      },
      {
       "id": "c0e4",
@@ -265,7 +266,8 @@
       "id": "c3e5",
       "j1": "Julio",
       "j2": "Nachito",
-      "grupo": 0
+      "grupo": 0,
+      "llega": 15
      }
     ],
     "res": {},
