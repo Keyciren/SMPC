@@ -495,9 +495,10 @@ async function initStore(){
       cloudVer=remote.actualizado||'';
       if(ghTok()){
         const lu=ls.get('pk_upd')||'';
+        cloudBase=JSON.parse(JSON.stringify(remote.actual));
         if(!local||!lu||cloudVer>lu){ state=normS(remote.actual); ls.set('pk_state',JSON.stringify(state)); ls.set('pk_upd',cloudVer); await reemplazarHistorial(remote.historial); }
         else { try{state=JSON.parse(local)}catch(e){} setTimeout(cloudSaveSoon,500); }
-        editable=true; loaded=true; status('Organizador · publicado en internet'); render(); return;
+        editable=true; loaded=true; status('Organizador · publicado en internet'); render(); setInterval(orgPoll,15000); return;
       }
       cloudRO=true; aplicarRemoto(remote); editable=false; loaded=true; if(!ls.get('pk_cat')) ui.cat=PROG;
       status('En vivo · actualizado '+hhmm(cloudVer)); render(); setInterval(cloudPoll,30000); return;
@@ -793,7 +794,7 @@ function localDB(){const K='pk_hist',subs=[];const read=()=>{try{return JSON.par
     doc:id=>({set:async v=>{const o=read();o[id]=v;write(o)},delete:async()=>{const o=read();delete o[id];write(o)}})})};}
 /* ---- nube: datos en GitHub (rama datos) ---- */
 const GH={o:'keyciren',r:'smpc',b:'datos',p:'torneo.json'};
-let cloudRO=false, cloudVer='', ghSha=null, cloudT=null, cloudChain=Promise.resolve(), pubEtag=null, pubSha=null, pubJ=null;
+let cloudBase=null, cloudSaving=false, cloudRO=false, cloudVer='', ghSha=null, cloudT=null, cloudChain=Promise.resolve(), pubEtag=null, pubSha=null, pubJ=null;
 const ghTok=()=>ls.get('pk_gh')||'';
 const b64e=str=>{const by=new TextEncoder().encode(str);let o='';for(let i=0;i<by.length;i+=0x8000)o+=String.fromCharCode.apply(null,by.subarray(i,i+0x8000));return btoa(o)};
 const b64d=b=>new TextDecoder().decode(Uint8Array.from(atob(String(b).replace(/\n/g,'')),c=>c.charCodeAt(0)));
@@ -814,7 +815,26 @@ function aplicarRemoto(j){ state=normS(j.actual); histList=(j.historial||[]).map
 async function cloudPoll(){ try{ const j=await pubGet(); if(j&&j.actual&&(j.actualizado||'')!==cloudVer){ aplicarRemoto(j); render(); } status('En vivo · actualizado '+hhmm(cloudVer)); }catch(e){ status('Sin conexión','err'); } }
 async function reemplazarHistorial(h){ try{localStorage.setItem('pk_hist','{}')}catch(e){} await guardarHistorialImport(h||[]); }
 function cloudSaveSoon(){ if(!ghTok()||cloudRO) return; status('Publicando…','busy'); clearTimeout(cloudT); cloudT=setTimeout(()=>{cloudChain=cloudChain.then(cloudSave)},2500); }
+function merge3(b,l,r){ const J=JSON.stringify; if(J(l)===J(b)) return r; if(J(r)===J(b)) return l;
+  if(l&&r&&b&&typeof l==='object'&&typeof r==='object'&&typeof b==='object'&&!Array.isArray(l)&&!Array.isArray(r)&&!Array.isArray(b)){
+    const o={}; new Set([...Object.keys(b),...Object.keys(l),...Object.keys(r)]).forEach(k=>{ const v=merge3(b[k],l[k],r[k]); if(v!==undefined) o[k]=v; }); return o; }
+  return l; }
+function mergeCats(b,l,r){ /* niveles: se mezclan por id para no perder resultados cargados en otro PC */
+  const by=a=>{const m={};(a||[]).forEach(c=>m[c.id]=c);return m}, B=by(b), L=by(l), R=by(r), ids=[];
+  (l||[]).forEach(c=>ids.push(c.id)); (r||[]).forEach(c=>{if(!ids.includes(c.id)&&B[c.id]===undefined)ids.push(c.id)});
+  return ids.filter(id=>!(B[id]&&!R[id]&&JSON.stringify(L[id])===JSON.stringify(B[id]))).map(id=>L[id]&&R[id]?merge3(B[id]||{},L[id],R[id]):(L[id]||R[id])); }
+function mezclar(base,loc,rem){ const o=merge3(Object.assign({},base,{categorias:null}),Object.assign({},loc,{categorias:null}),Object.assign({},rem,{categorias:null}));
+  o.categorias=mergeCats(base.categorias,loc.categorias,rem.categorias); return o; }
+function editando(){ const a=document.activeElement; return a&&a.closest&&a.closest('#app')&&/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName); }
+async function orgPoll(){ if(!ghTok()||cloudSaving||cloudT||editando()) return;
+  try{ const rem=await ghGet(); if(!rem||!rem.actual||(rem.actualizado||'')===cloudVer) return;
+    const pend=JSON.stringify(state)!==JSON.stringify(cloudBase);
+    state=normS(pend?mezclar(cloudBase,state,rem.actual):rem.actual); cloudBase=JSON.parse(JSON.stringify(rem.actual)); cloudVer=rem.actualizado||'';
+    ls.set('pk_state',JSON.stringify(state)); ls.set('pk_upd',cloudVer); render();
+    if(pend) cloudSaveSoon(); else status('Organizador · al día '+hhmm(cloudVer));
+  }catch(e){} }
 async function cloudSave(){
+  cloudT=null; cloudSaving=true; try{ const rem=await ghGet(); if(rem&&rem.actual&&cloudBase&&(rem.actualizado||'')!==cloudVer){ state=normS(mezclar(cloudBase,state,rem.actual)); ls.set('pk_state',JSON.stringify(state)); render(); } }catch(e){ if(e&&e.badToken){cloudSaving=false;status('Clave no válida: no se publicó','err');return} }
   const actualizado=new Date().toISOString();
   const body=JSON.stringify({app:'santa-maria-pickle-club',version:1,actualizado,actual:state,historial:histList.map(h=>({id:h.id,estado:h.estado,nombre:h.nombre,fecha:h.fecha,finalizado:h.finalizado}))});
   const put=()=>fetch(ghUrl(),{method:'PUT',headers:{Authorization:'Bearer '+ghTok(),Accept:'application/vnd.github+json','Content-Type':'application/json'},body:JSON.stringify(Object.assign({message:'Actualiza torneo · '+actualizado.slice(0,16).replace('T',' '),content:b64e(body),branch:GH.b},ghSha?{sha:ghSha}:{}))});
@@ -823,9 +843,10 @@ async function cloudSave(){
     let r=await put(); if(r.status===409||r.status===422){ await ghGet(); r=await put(); }
     if(r.status===401||r.status===403){ status('Clave sin permiso: no se publicó','err'); return }
     if(!r.ok){ status('No se pudo publicar','err'); return }
-    const j=await r.json(); ghSha=j.content&&j.content.sha||null; cloudVer=actualizado; ls.set('pk_upd',actualizado);
+    const j=await r.json(); ghSha=j.content&&j.content.sha||null; cloudVer=actualizado; cloudBase=JSON.parse(JSON.stringify(state)); ls.set('pk_upd',actualizado);
     status('Publicado en internet · '+hhmm(actualizado));
   }catch(e){ status(e&&e.badToken?'Clave no válida: no se publicó':'Sin conexión: no se publicó','err'); }
+  finally{ cloudSaving=false; }
 }
 function nubeBox(){
   const on=!!ghTok();
