@@ -902,7 +902,7 @@ function exHTML(S,kind){
     const sub={grupos:`Todos contra todos · a ${c.fmtG.puntos}`,partidos:`Fase de grupos · a ${c.fmtG.puntos}`,semis:`Semifinales a ${c.fmtS.puntos}`,podio:'Podio final'}[kind];
     body+=`<div class="xlv"><div class="xlvh"><h2>${esc(c.nombre)}</h2><span>${sub}</span></div><div class="two${kind==='partidos'?' tight':''}">${inner}</div></div>`;
   });
-  const leg={prog:`Turnos de ${S.programa.dur} min · llegar 15 min antes`,invita:'Juega solo o con partner',grupos:'PG ganados · PP perdidos · DP dif. de puntos',partidos:'Hora del partido · en dorado el ganador',semis:'Oro: 1º vs 2º del otro grupo · Plata: 3º vs 4º del otro grupo',podio:'¡Gracias por jugar!'}[kind];
+  const leg={prog:'',invita:'Juega solo o con partner',grupos:'PG ganados · PP perdidos · DP dif. de puntos',partidos:'Hora del partido · en dorado el ganador',semis:'Oro: 1º vs 2º del otro grupo · Plata: 3º vs 4º del otro grupo',podio:'¡Gracias por jugar!'}[kind];
   return `<div class="ex"><style>
 .ex{width:1080px;background:#06080A;color:#F3EFE6;font-family:Jost,'Futura',sans-serif;padding:50px 60px 40px;display:flex;flex-direction:column;gap:22px;box-sizing:border-box}
 .ex *{box-sizing:border-box;margin:0}
@@ -998,8 +998,7 @@ function progHTML(S){
   const tb=`<table class="pg"><thead><tr><th></th>${Array.from({length:C},(_,i)=>`<th>Cancha ${i+1}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr><td class="h">${min2hm(r.start)}</td>${Array.from({length:C},(_,i)=>{const m=r.matches.find(x=>x.court===i+1&&x.kind==='G');
     if(!m) return `<td><div class="pc free">${r.matches.find(x=>x.court===i+1)?'Semifinal':'—'}</div></td>`;
     const c=m.cat; return `<td><div class="pc" style="border-left-color:${col(c)}"><span class="plv">${esc(c.nombre)}${c.grupos>1?' · Grupo '+LETRAS[m.g]:''}</span><span class="tn">${esc(teamName(c,m.a))}</span><span class="vs">VS</span><span class="tn">${esc(teamName(c,m.b))}</span></div></td>`}).join('')}</tr>`).join('')}</tbody></table>`;
-  const tarde=[];S.categorias.forEach(c=>c.equipos.forEach(e=>{if(e.llega>0)tarde.push(`${esc(teamName(c,e.id))} juega desde las ${min2hm(hm2min(S.programa.inicio)+e.llega)}`)}));
-  return `${lgd}${tb}${tarde.length?`<div class="res" style="font-size:15px">${tarde.join(' · ')}</div>`:''}<div class="res" style="font-size:15px">Después de la fase de grupos vienen las semifinales de Copa de Oro y Plata, y las finales se juegan todas juntas al cierre.</div>`;
+  return `${lgd}${tb}`;
 }
 function invitaInfo(c){
   const d=c.modalidad==='dobles', nm=e=>(e.j1||'').trim(), nm2=e=>(e.j2||'').trim();
