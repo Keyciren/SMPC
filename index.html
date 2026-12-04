@@ -490,6 +490,7 @@ async function initStore(){
   if(!db){
     DB=localDB();
     DB.collection('historial').onSnapshot(sn=>{ if(cloudRO) return; histList=sn.docs.map(d=>Object.assign({id:d.id},d.data())).sort((x,y)=>String(y.finalizado).localeCompare(String(x.finalizado)));if(loaded&&(ui.cat===HIST||ui.cat===RES))render(); if(loaded&&ghTok()) cloudSaveSoon();});
+    if(/^#(organizador|organizadora|admin)$/i.test(location.hash)){ if(!ghTok()){ loaded=true; editable=false; app.innerHTML=loginOrg(); status('Entrar como organizadora'); return; } try{history.replaceState(null,'',location.pathname)}catch(e){} }
     let remote=null; try{remote=await cloudLoad()}catch(e){ if(e&&e.badToken){ ls.set('pk_gh',''); setToast('La clave de organizador no es válida o venció. Ingrésala de nuevo en Resumen.'); try{remote=await cloudLoad()}catch(_){} } }
     if(remote&&remote.actual&&Array.isArray(remote.actual.categorias)){
       cloudVer=remote.actualizado||'';
@@ -715,8 +716,8 @@ app.addEventListener('click',e=>{
   if(a==='ask'){confirmAct=b.dataset.id;render();return}
   if(a==='noconf'){confirmAct=null;render();return}
   if(a==='exp'){exportar(b.dataset.kind,b.dataset.src);return}
-  if(a==='ghIn'){const v=((document.getElementById('ghTok')||{}).value||'').trim(); if(!v){setToast('Pega la clave primero.');return} ls.set('pk_gh',v); ls.set('pk_upd',''); location.reload(); return}
-  if(a==='ghOut'){ls.set('pk_gh','');location.reload();return}
+  if(a==='ghIn'){const v=((document.getElementById('ghTok')||{}).value||'').trim(); if(!v){setToast('Pega la clave primero.');return} ls.set('pk_gh',v); ls.set('pk_upd',''); location.replace(location.pathname); return}
+  if(a==='ghOut'){ls.set('pk_gh','');location.replace(location.pathname);return}
   if(a==='ghPub'){cloudSaveSoon();return}
   if(a==='bkExp'){exportarRespaldo();return}
   if(a==='bkGo'&&pendingImport&&editable){const j=pendingImport;pendingImport=null;confirmAct=null;state=normS(j.actual);guardarHistorialImport(j.historial).then(()=>{commit();ui.cat=state.categorias[0]?state.categorias[0].id:null;render();setToast('Copia cargada.')});return}
@@ -847,6 +848,11 @@ async function cloudSave(){
     status('Publicado en internet · '+hhmm(actualizado));
   }catch(e){ status(e&&e.badToken?'Clave no válida: no se publicó':'Sin conexión: no se publicó','err'); }
   finally{ cloudSaving=false; }
+}
+function loginOrg(){
+  return `<div class="panel"><div class="box" style="max-width:34rem;margin:2rem auto"><h2>Entrar como organizadora</h2><p class="hint">Pega tu clave de GitHub (empieza con github_pat_). Queda guardada solo en este dispositivo y desde aquí cada cambio se publica para todos.</p>
+    <div class="row"><input id="ghTok" class="inp" type="password" autocomplete="off" placeholder="github_pat_…" aria-label="Clave de organizadora" style="flex:1"><button class="btn" data-act="ghIn">Entrar</button></div>
+    <p class="exmsg hint" role="status"></p><p class="hint"><a href="${location.pathname}" style="color:var(--gold)">Solo quiero ver el torneo</a></p></div></div>`;
 }
 function nubeBox(){
   const on=!!ghTok();
