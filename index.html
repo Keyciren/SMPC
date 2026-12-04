@@ -445,7 +445,7 @@ const st=document.getElementById('saveSt');
 function status(t,cls){st.textContent=t;st.className='save'+(cls?' '+cls:'')}
 function commit(){
   ls.set('pk_state',JSON.stringify(state));
-  if(!ref){status('Guardado en este dispositivo');return}
+  if(!ref){ls.set('pk_upd',new Date().toISOString()); if(ghTok()) cloudSaveSoon(); else status('Guardado en este dispositivo');return}
   status('Guardando…','busy');
   clearTimeout(saveTimer);
   saveTimer=setTimeout(()=>{saveTimer=null;chain=chain.then(async()=>{
@@ -489,10 +489,22 @@ async function initStore(){
   try{ db=window.claude&&window.claude.use?await window.claude.use('db'):null }catch(e){db=null}
   if(!db){
     DB=localDB();
-    DB.collection('historial').onSnapshot(sn=>{histList=sn.docs.map(d=>Object.assign({id:d.id},d.data())).sort((x,y)=>String(y.finalizado).localeCompare(String(x.finalizado)));if(loaded&&(ui.cat===HIST||ui.cat===RES))render();});
+    DB.collection('historial').onSnapshot(sn=>{ if(cloudRO) return; histList=sn.docs.map(d=>Object.assign({id:d.id},d.data())).sort((x,y)=>String(y.finalizado).localeCompare(String(x.finalizado)));if(loaded&&(ui.cat===HIST||ui.cat===RES))render(); if(loaded&&ghTok()) cloudSaveSoon();});
+    let remote=null; try{remote=await cloudLoad()}catch(e){ if(e&&e.badToken){ ls.set('pk_gh',''); setToast('La clave de organizador no es válida o venció. Ingrésala de nuevo en Resumen.'); try{remote=await cloudLoad()}catch(_){} } }
+    if(remote&&remote.actual&&Array.isArray(remote.actual.categorias)){
+      cloudVer=remote.actualizado||'';
+      if(ghTok()){
+        const lu=ls.get('pk_upd')||'';
+        if(!local||!lu||cloudVer>lu){ state=normS(remote.actual); ls.set('pk_state',JSON.stringify(state)); ls.set('pk_upd',cloudVer); await reemplazarHistorial(remote.historial); }
+        else { try{state=JSON.parse(local)}catch(e){} setTimeout(cloudSaveSoon,500); }
+        editable=true; loaded=true; status('Organizador · publicado en internet'); render(); return;
+      }
+      cloudRO=true; aplicarRemoto(remote); editable=false; loaded=true; if(!ls.get('pk_cat')) ui.cat=PROG;
+      status('En vivo · actualizado '+hhmm(cloudVer)); render(); setInterval(cloudPoll,30000); return;
+    }
     if(local){try{state=JSON.parse(local)}catch(e){}}
     else{ try{const rq=await fetch('datos/inicial.json',{cache:'no-store'}); if(rq.ok){const j=await rq.json(); if(j&&j.actual&&j.actual.categorias){state=j.actual; await guardarHistorialImport(j.historial); ls.set('pk_state',JSON.stringify(state));}}}catch(e){} }
-    editable=true; loaded=true; status('Guardado en este dispositivo'); render(); return }
+    editable=true; loaded=true; status(ghTok()?'Organizador · publicando…':'Guardado en este dispositivo'); render(); if(ghTok()) cloudSaveSoon(); return }
   DB=db; try{db.collection('historial').onSnapshot(sn=>{histList=sn.docs.map(d=>Object.assign({id:d.id},d.data())).sort((x,y)=>String(y.finalizado).localeCompare(String(x.finalizado)));if(ui.cat===HIST||ui.cat===RES)render();},()=>{})}catch(e){}
   let ce=null; try{const u=await window.claude.use('user'); if(u) ce=await u.canEdit();}catch(e){}
   editable=ce!==false;
@@ -702,6 +714,9 @@ app.addEventListener('click',e=>{
   if(a==='ask'){confirmAct=b.dataset.id;render();return}
   if(a==='noconf'){confirmAct=null;render();return}
   if(a==='exp'){exportar(b.dataset.kind,b.dataset.src);return}
+  if(a==='ghIn'){const v=((document.getElementById('ghTok')||{}).value||'').trim(); if(!v){setToast('Pega la clave primero.');return} ls.set('pk_gh',v); ls.set('pk_upd',''); location.reload(); return}
+  if(a==='ghOut'){ls.set('pk_gh','');location.reload();return}
+  if(a==='ghPub'){cloudSaveSoon();return}
   if(a==='bkExp'){exportarRespaldo();return}
   if(a==='bkGo'&&pendingImport&&editable){const j=pendingImport;pendingImport=null;confirmAct=null;state=normS(j.actual);guardarHistorialImport(j.historial).then(()=>{commit();ui.cat=state.categorias[0]?state.categorias[0].id:null;render();setToast('Copia cargada.')});return}
   if((a==='llegaAdd'||a==='llegaDel')&&editable){const v=a==='llegaAdd'?(document.getElementById('llegaSel')||{}).value:b.dataset.id; if(!v) return;
@@ -776,6 +791,48 @@ function localDB(){const K='pk_hist',subs=[];const read=()=>{try{return JSON.par
   const write=o=>{localStorage.setItem(K,JSON.stringify(o));subs.forEach(f=>f())};
   return {collection:()=>({onSnapshot(n){const f=()=>{const o=read();n({docs:Object.keys(o).map(id=>({id,exists:true,data:()=>o[id]}))})};subs.push(f);setTimeout(f,0);return()=>{}},
     doc:id=>({set:async v=>{const o=read();o[id]=v;write(o)},delete:async()=>{const o=read();delete o[id];write(o)}})})};}
+/* ---- nube: datos en GitHub (rama datos) ---- */
+const GH={o:'keyciren',r:'smpc',b:'datos',p:'torneo.json'};
+let cloudRO=false, cloudVer='', ghSha=null, cloudT=null, cloudChain=Promise.resolve(), pubEtag=null, pubSha=null, pubJ=null;
+const ghTok=()=>ls.get('pk_gh')||'';
+const b64e=str=>{const by=new TextEncoder().encode(str);let o='';for(let i=0;i<by.length;i+=0x8000)o+=String.fromCharCode.apply(null,by.subarray(i,i+0x8000));return btoa(o)};
+const b64d=b=>new TextDecoder().decode(Uint8Array.from(atob(String(b).replace(/\n/g,'')),c=>c.charCodeAt(0)));
+const ghUrl=()=>`https://api.github.com/repos/${GH.o}/${GH.r}/contents/${GH.p}`;
+async function ghGet(){ const r=await fetch(ghUrl()+`?ref=${GH.b}`,{cache:'no-store',headers:{Authorization:'Bearer '+ghTok(),Accept:'application/vnd.github+json'}});
+  if(r.status===401){const e=new Error('token');e.badToken=true;throw e} if(r.status===404){ghSha=null;return null} if(!r.ok) throw new Error('gh '+r.status);
+  const j=await r.json(); ghSha=j.sha; return JSON.parse(b64d(j.content)); }
+async function pubGet(){
+  try{ const h={Accept:'application/vnd.github+json'}; if(pubEtag) h['If-None-Match']=pubEtag;
+    const r=await fetch(`https://api.github.com/repos/${GH.o}/${GH.r}/git/ref/heads/${GH.b}`,{cache:'no-store',headers:h});
+    if(r.status===304&&pubJ) return pubJ;
+    if(r.ok){ pubEtag=r.headers.get('ETag'); const sha=(await r.json()).object.sha; if(sha===pubSha&&pubJ) return pubJ;
+      const x=await fetch(`https://raw.githubusercontent.com/${GH.o}/${GH.r}/${sha}/${GH.p}`,{cache:'no-store'}); if(x.ok){pubJ=await x.json();pubSha=sha;return pubJ} }
+  }catch(e){}
+  const x=await fetch(`https://raw.githubusercontent.com/${GH.o}/${GH.r}/${GH.b}/${GH.p}`,{cache:'no-store'}); return x.ok?await x.json():null; }
+async function cloudLoad(){ return ghTok()?await ghGet():await pubGet(); }
+function aplicarRemoto(j){ state=normS(j.actual); histList=(j.historial||[]).map(h=>Object.assign({},h)).sort((x,y)=>String(y.finalizado).localeCompare(String(x.finalizado))); cloudVer=j.actualizado||''; }
+async function cloudPoll(){ try{ const j=await pubGet(); if(j&&j.actual&&(j.actualizado||'')!==cloudVer){ aplicarRemoto(j); render(); } status('En vivo · actualizado '+hhmm(cloudVer)); }catch(e){ status('Sin conexión','err'); } }
+async function reemplazarHistorial(h){ try{localStorage.setItem('pk_hist','{}')}catch(e){} await guardarHistorialImport(h||[]); }
+function cloudSaveSoon(){ if(!ghTok()||cloudRO) return; status('Publicando…','busy'); clearTimeout(cloudT); cloudT=setTimeout(()=>{cloudChain=cloudChain.then(cloudSave)},2500); }
+async function cloudSave(){
+  const actualizado=new Date().toISOString();
+  const body=JSON.stringify({app:'santa-maria-pickle-club',version:1,actualizado,actual:state,historial:histList.map(h=>({id:h.id,estado:h.estado,nombre:h.nombre,fecha:h.fecha,finalizado:h.finalizado}))});
+  const put=()=>fetch(ghUrl(),{method:'PUT',headers:{Authorization:'Bearer '+ghTok(),Accept:'application/vnd.github+json','Content-Type':'application/json'},body:JSON.stringify(Object.assign({message:'Actualiza torneo · '+actualizado.slice(0,16).replace('T',' '),content:b64e(body),branch:GH.b},ghSha?{sha:ghSha}:{}))});
+  try{
+    if(ghSha===null){ try{await ghGet()}catch(e){ if(e.badToken) throw e } }
+    let r=await put(); if(r.status===409||r.status===422){ await ghGet(); r=await put(); }
+    if(r.status===401||r.status===403){ status('Clave sin permiso: no se publicó','err'); return }
+    if(!r.ok){ status('No se pudo publicar','err'); return }
+    const j=await r.json(); ghSha=j.content&&j.content.sha||null; cloudVer=actualizado; ls.set('pk_upd',actualizado);
+    status('Publicado en internet · '+hhmm(actualizado));
+  }catch(e){ status(e&&e.badToken?'Clave no válida: no se publicó':'Sin conexión: no se publicó','err'); }
+}
+function nubeBox(){
+  const on=!!ghTok();
+  return `<div class="box"><h2>Publicar en internet</h2>${on?`<p class="hint">Este dispositivo está como <b>organizador</b>: cada cambio que hagas se publica en internet y todos lo ven en este mismo link en menos de un minuto.</p><div class="exbar"><button class="btn small" data-act="ghPub">Publicar ahora</button><button class="btn ghost small" data-act="ghOut">Dejar de ser organizador aquí</button></div>`
+    :cloudRO?`<p class="hint">Estás viendo el torneo en vivo. Si eres organizador, pega tu clave de GitHub para editar desde este dispositivo.</p><div class="row"><input id="ghTok" class="inp" type="password" autocomplete="off" placeholder="Clave (github_pat_…)" style="max-width:24rem" aria-label="Clave de organizador"><button class="btn small" data-act="ghIn">Entrar como organizador</button></div>`
+    :`<p class="hint">Pega tu clave de GitHub para que lo que edites aquí quede publicado para todos en este link.</p><div class="row"><input id="ghTok" class="inp" type="password" autocomplete="off" placeholder="Clave (github_pat_…)" style="max-width:24rem" aria-label="Clave de organizador"><button class="btn small" data-act="ghIn">Entrar como organizador</button></div>`}</div>`;
+}
 async function guardarHistorialImport(h){ if(!Array.isArray(h)||!DB) return; for(const x of h){ if(x&&x.estado) await DB.collection('historial').doc(x.id||('t'+Date.now()+Math.random().toString(36).slice(2,5))).set({estado:x.estado,nombre:x.nombre||x.estado.nombre||'',fecha:x.fecha||x.estado.fecha||'',finalizado:x.finalizado||new Date().toISOString()}); } }
 let pendingImport=null;
 function respaldoBox(){
@@ -837,7 +894,7 @@ function vResumen(){
     <div class="grid2" style="gap:.8rem"><div class="field"><label for="invC">Contacto</label><input id="invC" class="inp" data-inv="contacto" value="${esc(state.contacto!=null?state.contacto:DEF_CONTACTO)}"${dis()}></div>
     <div class="field"><label for="invL">Link de inscripción</label><input id="invL" class="inp" data-inv="link" value="${esc(state.link!=null?state.link:DEF_LINK)}"${dis()}></div></div>
     <div class="exbar"><button class="btn small" data-act="exp" data-kind="invita" data-src="cur">Imagen: invitación y cupos</button></div></div>`;
-  return `<div class="box"><h2>Resumen · ${esc(state.nombre)}</h2>${st}${exportBar('cur')}</div>${inv}${podioHTML(state)}${cierre}${window.claude?'':respaldoBox()}`;
+  return `<div class="box"><h2>Resumen · ${esc(state.nombre)}</h2>${st}${exportBar('cur')}</div>${inv}${podioHTML(state)}${cierre}${window.claude?'':nubeBox()+(cloudRO?'':respaldoBox())}`;
 }
 function vHistorial(){
   if(!DB) return `<div class="empty"><h3>Historial</h3><p class="hint">El historial se guarda en línea: ábrelo con tu cuenta para verlo.</p></div>`;
@@ -850,8 +907,8 @@ function vHistorial(){
       <div class="box"><h2>${esc(S.nombre)}</h2><span class="hint">${esc(S.fecha||'')}${S.sede?' · '+esc(S.sede):''} · guardado el ${fmtFecha(h.finalizado)}</span>${exportBar(h.id)}</div>
       ${podioHTML(S)}<div class="row">${del}</div>`;
   }
-  if(!histList.length) return (window.claude?'':respaldoBox())+`<div class="empty"><h3>Historial vacío</h3><p class="hint">Cuando cierres un torneo desde “Resumen y exportar”, queda guardado aquí con todos sus resultados.</p></div>`;
-  return (window.claude?'':respaldoBox())+`<div class="box"><h2>Historial de torneos</h2><p class="hint">${histList.length} torneo${histList.length>1?'s':''} guardado${histList.length>1?'s':''}. Abre uno para ver su podio o descargar sus imágenes y su Excel.</p></div>
+  if(!histList.length) return (window.claude||cloudRO?'':respaldoBox())+`<div class="empty"><h3>Historial vacío</h3><p class="hint">Cuando cierres un torneo desde “Resumen y exportar”, queda guardado aquí con todos sus resultados.</p></div>`;
+  return (window.claude||cloudRO?'':respaldoBox())+`<div class="box"><h2>Historial de torneos</h2><p class="hint">${histList.length} torneo${histList.length>1?'s':''} guardado${histList.length>1?'s':''}. Abre uno para ver su podio o descargar sus imágenes y su Excel.</p></div>
     <div class="hlist">${histList.map(h=>{const S=normS(JSON.parse(JSON.stringify(h.estado||{categorias:[]})));
       const camp=S.categorias.map(c=>{const fm=faseModel(c);return COPAS.map(([k,t])=>fm[k].final.win?`<li>${esc(c.nombre)} · ${t}: <b>${esc(teamName(c,fm[k].final.win))}</b></li>`:'').join('')}).join('');
       return `<div class="hcard"><h3>${esc(S.nombre)}</h3><span class="meta">${esc(S.fecha||'')}${S.sede?' · '+esc(S.sede):''} · ${S.categorias.reduce((n,c)=>n+c.equipos.length,0)} parejas</span>${camp?`<ul>${camp}</ul>`:''}<div class="row"><button class="btn small" data-act="hsel" data-id="${h.id}">Ver y exportar</button></div></div>`}).join('')}</div>`;

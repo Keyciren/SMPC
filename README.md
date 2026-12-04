@@ -53,3 +53,10 @@ Queda con el logo del club y se abre a pantalla completa, como una app.
 ## Actualizar la app
 
 Reemplaza `index.html` en el repositorio y sube el cambio. Si actualizas `sw.js`, cambia también el número de `VERSION` dentro del archivo para que los celulares descarguen la versión nueva.
+
+## Publicar en internet (modo organizador)
+
+Los datos del torneo en vivo se guardan en la rama `datos` de este repositorio (archivo `torneo.json`).
+Quien abre el link sin clave ve el torneo en vivo, en solo lectura, y se actualiza solo cada 30 segundos.
+El organizador pega una clave de GitHub (token fine-grained con permiso Contents: Read and write solo sobre este repositorio)
+en Resumen › Publicar en internet, y desde ese dispositivo cada cambio se publica para todos.
