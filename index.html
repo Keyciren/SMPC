@@ -685,7 +685,7 @@ function vPrograma(){
     else{const x=m.m; ph=(m.kind==='S'?'Semifinal ':m.kind==='T'?'3er lugar ':'Final ')+cop+(m.kind==='S'?' '+(x.i+1):'');
       const nm=(id,alt)=>id?esc(teamName(c,id)):`<span class="seed">${alt}</span>`;
       vs=m.kind==='S'?`${nm(x.a,x.sa.label)} <span class="seed">vs</span> ${nm(x.b,x.sb.label)}`:m.kind==='T'?`${nm(x.a,'Perdedor SF 1')} <span class="seed">vs</span> ${nm(x.b,'Perdedor SF 2')}`:`${nm(x.a,'Ganador SF 1')} <span class="seed">vs</span> ${nm(x.b,'Ganador SF 2')}`;
-      if(x.ev&&x.ev.done) res=`${x.ev.pa}–${x.ev.pb}`;}
+      if(x.ev&&x.ev.done){const gs=getRes(c,x.key,x.a,x.b).g.filter(q=>q&&q[0]!==''&&q[0]!=null&&q[1]!==''&&q[1]!=null); res=gs.length>1?`${x.ev.wa}–${x.ev.wb} (${gs.map(q=>q[0]+'-'+q[1]).join(', ')})`:`${x.ev.pa}–${x.ev.pb}`;}}
     return `<div class="cell k-${m.kind} ${m.copa||''}"><span class="ph"><b>${esc(c.nombre)}</b> · ${ph}</span><span class="vs">${vs}</span>${res?`<span class="res">Resultado ${res}</span>`:''}</div>`;
   };
   const head=`<tr><th>Hora</th>${Array.from({length:S.C},(_,i)=>`<th>Cancha ${i+1}</th>`).join('')}</tr>`;
