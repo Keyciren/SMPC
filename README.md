@@ -60,11 +60,3 @@ Los datos del torneo en vivo se guardan en la rama `datos` de este repositorio (
 Quien abre el link sin clave ve el torneo en vivo, en solo lectura, y se actualiza solo cada 30 segundos.
 El organizador pega una clave de GitHub (token fine-grained con permiso Contents: Read and write solo sobre este repositorio)
 en Resumen › Publicar en internet, y desde ese dispositivo cada cambio se publica para todos.
-
-## Finanzas del club
-
-La app incluye una sección **Finanzas** (chip junto a Historial):
-- **Cuotas:** tabla por año con la cuota mensual de cada socio (✓ pagó · ✗ no pagó · — no corresponde). La ven todos, en solo lectura.
-- **Flujo de caja** y **Cuentas del club:** ingresos, gastos, flujo mensual y saldo acumulado por año, más el saldo actual. Solo visibles y editables en modo organizador.
-
-Los datos se guardan junto al torneo (rama `datos`, `torneo.json`) y se publican igual que el resto. El saldo se calcula siempre desde los movimientos; hay un campo de *Ajuste de saldo* para cuadrarlo con la cuenta real.
