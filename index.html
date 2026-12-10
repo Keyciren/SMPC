@@ -191,6 +191,35 @@ td{padding:8px;text-align:right;border-bottom:1px solid var(--line-soft)}
 .ro{font-size:12px;color:var(--muted);border:1px solid var(--line-soft);border-radius:999px;padding:3px 10px}
 @media (max-width:560px){ .tab span{display:none} .club img{width:58px;height:58px} }
 @media (prefers-reduced-motion:no-preference){ .tab,.lv,.btn{transition:background .15s,border-color .15s} }
+/* ---- finanzas ---- */
+.lv.finlv{border-color:var(--gold)}
+.fintabs{grid-template-columns:repeat(3,1fr);margin-bottom:2px}
+.finyr{margin-left:auto}
+.fintab{min-width:560px}
+.fintab th,.fintab td{text-align:center;padding:6px 8px;white-space:nowrap}
+.fintab th.lft,.fintab td.lft{text-align:left}
+.fintab td.fc{font-weight:600}
+.fintab td.fc[role=button]{cursor:pointer}
+.fintab td.fc.fc-ok{color:var(--good)}
+.fintab td.fc.fc-no{color:var(--bad)}
+.fintab td.fc.fc-na{color:var(--muted)}
+.fintab td.fcr{color:var(--gold-hi);font-variant-numeric:tabular-nums}
+.fintab tr.fctot td{border-top:1px solid var(--line);color:var(--ink);font-weight:500}
+.fintab td.fcn{min-width:8rem}
+.fcname{padding:4px 6px;max-width:9rem}
+.finflux{min-width:720px}
+.finflux th,.finflux td{text-align:right}
+.finflux th.lft,.finflux td.lft{text-align:left}
+.finflux td input{text-align:right}
+.finflux tr.sum td{border-top:1px solid var(--line-soft);font-weight:500;color:var(--ink)}
+.finflux tr.big td{border-top:1px solid var(--line);color:var(--gold-hi);font-weight:600}
+.finflux td.pos{color:var(--good)} .finflux td.neg{color:var(--bad)}
+.finrow-inp{width:6rem}
+.fincards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px}
+.fincard{background:var(--surface-2);border:1px solid var(--line-soft);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:4px}
+.fincard .big{font-family:var(--f-display);font-size:26px;font-variant-numeric:tabular-nums}
+.fincard span{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.finnote{font-size:13px;color:var(--warn);border:1px solid rgba(224,154,85,.4);border-radius:10px;padding:10px 12px;margin:0}
 </style>
 
 <div class="wrap">
@@ -220,7 +249,7 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 const ls={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
 
 let state={nombre:'Torneo',fecha:'',sede:'',categorias:[],programa:null};
-let ui={cat:ls.get('pk_cat')||null,tab:ls.get('pk_tab')||'config'};
+let ui={cat:ls.get('pk_cat')||null,tab:ls.get('pk_tab')||'config',finTab:'cuotas',finAnio:null};
 if(ui.tab==='llaves') ui.tab='fase';
 let editable=true, confirmAct=null, loaded=false, SCHED=null;
 
@@ -235,6 +264,7 @@ function migrate(){
     delete c.llave; delete c.fmtL; delete c.cruces; delete c.clasifican;
     c.res=c.res||{};
   });
+  state.finanzas=normFin(state.finanzas);
 }
 function nuevaCategoria(nombre){
   return {id:uid(),nombre,modalidad:'dobles',grupos:2,fmtG:F15(),fmtS:F15(),fmtF:F21(),fmtT:F21(),equipos:[],res:{}};
@@ -536,6 +566,7 @@ function render(){
   if(!loaded){app.innerHTML='<p class="hint">Cargando torneo…</p>';return}
   migrate();
   if(ui.cat===HIST){app.innerHTML=`<div class="panel"><nav class="levels"><button class="lv" data-act="cat" data-id="">← Torneo actual</button></nav>${vHistorial()}</div>`;return}
+  if(ui.cat===FIN){app.innerHTML='<div class="panel">'+vFinanzas()+'</div>';return}
   if(!state.categorias.length){
     app.innerHTML=`<div class="empty"><span class="eyebrow">Paso 1</span><h3>Arma el torneo por niveles</h3>
       <p class="hint">Crea un nivel (por ejemplo Principiantes o Intermedios), define cuántos grupos tiene y carga las parejas. La app arma los partidos todos contra todos, el programa por cancha y hora, y las semifinales y finales de la Copa de Oro y la Copa de Plata.</p>
@@ -548,6 +579,7 @@ function render(){
     +`<button class="lv prog" aria-pressed="${isProg}" data-act="cat" data-id="${PROG}">Programa del día <small>${min2hm(SCHED.inicio)}–${min2hm(SCHED.fin)}</small></button>`
     +`<button class="lv res" aria-pressed="${isRes}" data-act="cat" data-id="${RES}">Resumen y exportar</button>`
     +`<button class="lv hist" data-act="cat" data-id="${HIST}">Historial <small>${histList.length}</small></button>`
+    +`<button class="lv finlv" data-act="cat" data-id="${FIN}">Finanzas <small>club</small></button>`
     +(editable?`<button class="lv add" data-act="addCat">+ Nivel</button>`:'<span class="ro">Vista de solo lectura</span>');
   if(isProg){app.innerHTML=`<div class="panel"><nav class="levels">${lv}</nav>${vPrograma()}</div>`;return}
   if(isRes){app.innerHTML=`<div class="panel"><nav class="levels">${lv}</nav>${vResumen()}</div>`;return}
@@ -729,7 +761,13 @@ app.addEventListener('click',e=>{
     commit();render();return}
   if(a==='hsel'){ui.hist=b.dataset.id;confirmAct=null;render();window.scrollTo(0,0);return}
   if(a==='hback'){ui.hist=null;confirmAct=null;render();return}
+  if(a==='finTab'){ui.finTab=b.dataset.id;confirmAct=null;render();return}
+  if(a==='finAnio'){ui.finAnio=b.dataset.id;render();return}
   if(!editable) return;
+  if(a==='finCuota'){finToggleCuota(b.dataset.sid,b.dataset.mes);commit();render();return}
+  if(a==='finAddSocio'){const _i=document.getElementById('finNuevoSocio');const _n=((_i&&_i.value)||'').trim();if(!_n){setToast('Escribe el nombre del socio.');return}finAddSocio(_n);commit();render();return}
+  if(a==='finDelSocio'){state.finanzas.socios=state.finanzas.socios.filter(s=>s.id!==b.dataset.id);commit();render();return}
+  if(a==='finAddMes'){finAddMes();commit();render();return}
   if(a==='nuevoGo'){const nm=(document.getElementById('nvNombre').value||'').trim()||'Nuevo torneo';const keep=!!document.querySelector('input[name=nvKeep][value=si]:checked');nuevoTorneo(keep,nm);return}
   if(a==='hdel'){const id=b.dataset.id;confirmAct=null;if(DB)DB.collection('historial').doc(id).delete().then(()=>{ui.hist=null;render()}).catch(()=>setToast('No se pudo borrar.'));return}
   const c=cat();
@@ -746,6 +784,9 @@ app.addEventListener('click',e=>{
 });
 app.addEventListener('change',e=>{
   if(!editable) return; const t=e.target;
+  if(t.dataset.finrow){finSetRow(t.dataset.finrow,t.dataset.mes,t.value);commit();render();return;}
+  if(t.dataset.finsoc){const _s=state.finanzas.socios.find(x=>x.id===t.dataset.finsoc);if(_s){_s.nombre=t.value.trim()||_s.nombre;commit();}return;}
+  if(t.dataset.finset){finSetField(t.dataset.finset,t.value);commit();render();return;}
   if(t.dataset.pf){const k=t.dataset.pf,P=state.programa;
     if(k==='inicio'){if(/^\d{1,2}:\d{2}$/.test(t.value))P.inicio=t.value}
     else{const n=parseFloat(t.value); if(!isNaN(n)&&n>=0)P[k]=k==='horas'?n:Math.round(n)}
@@ -780,7 +821,7 @@ function ejemplo(){
 }
 
 /* ---------- resumen, exportar e historial ---------- */
-const RES='__res', HIST='__hist';
+const RES='__res', HIST='__hist', FIN='__fin';
 let DB=null, histList=[], DL=null, dlTried=false, toastTxt='';
 const LIB_H2C='https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
 const LIB_XLSX='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
@@ -1158,6 +1199,124 @@ async function exportar(kind,src){
     setToast('Listo, archivo descargado.');
   }catch(e){const c=e&&e.code;
     setToast(c==='declined'?'Descarga cancelada.':c==='rate_limited'?'Hay otra descarga esperando confirmación: acéptala o ciérrala y vuelve a intentar.':'No se pudo generar el archivo'+(e&&e.message&&!c?' ('+e.message+')':'')+'.');}
+}
+
+
+/* ---------- finanzas del club ---------- */
+const FIN_SEED = JSON.parse("{\"version\":1,\"moneda\":\"CLP\",\"cuotaMensual\":3000,\"saldoInicial\":175440,\"ajuste\":0,\"meses\":[\"2022-01\",\"2022-02\",\"2022-03\",\"2022-04\",\"2022-05\",\"2022-06\",\"2022-07\",\"2022-08\",\"2022-09\",\"2022-10\",\"2022-11\",\"2022-12\",\"2023-01\",\"2023-02\",\"2023-03\",\"2023-04\",\"2023-05\",\"2023-06\",\"2023-07\",\"2023-08\",\"2023-09\",\"2023-10\",\"2023-11\",\"2023-12\",\"2024-01\",\"2024-02\",\"2024-03\",\"2024-04\",\"2024-05\",\"2024-06\",\"2024-07\",\"2024-08\",\"2024-09\",\"2024-10\",\"2024-11\",\"2024-12\",\"2025-03\",\"2025-04\",\"2025-05\",\"2025-06\",\"2025-07\",\"2025-08\",\"2025-09\",\"2025-10\",\"2025-11\",\"2025-12\",\"2026-03\",\"2026-04\",\"2026-05\",\"2026-06\",\"2026-07\",\"2026-08\",\"2026-09\",\"2026-10\",\"2026-11\",\"2026-12\"],\"socios\":[{\"id\":\"andrea\",\"nombre\":\"Andrea\",\"pagos\":{\"2022-01\":0,\"2022-02\":0,\"2022-03\":3000,\"2022-04\":3000,\"2022-05\":3000,\"2022-06\":3000,\"2022-07\":3000,\"2022-08\":3000,\"2022-09\":3000,\"2022-10\":3000,\"2022-11\":3000,\"2022-12\":3000,\"2023-01\":3000,\"2023-02\":3000,\"2023-03\":3000,\"2023-04\":3000,\"2023-05\":3000,\"2023-06\":3000,\"2023-07\":3000,\"2023-08\":3000,\"2023-09\":3000,\"2023-10\":3000,\"2023-11\":3000,\"2023-12\":3000,\"2024-01\":0,\"2024-02\":0,\"2024-03\":0,\"2024-04\":3000,\"2024-05\":3000,\"2024-06\":3000,\"2024-07\":3000,\"2024-08\":3000,\"2024-09\":3000,\"2024-10\":3000,\"2024-11\":3000,\"2024-12\":3000,\"2025-03\":3000,\"2025-04\":3000,\"2025-05\":3000,\"2025-06\":3000,\"2025-07\":3000,\"2025-08\":3000,\"2025-09\":3000,\"2025-10\":3000,\"2025-11\":3000,\"2025-12\":3000,\"2026-03\":3000,\"2026-04\":3000,\"2026-05\":3000,\"2026-06\":3000,\"2026-07\":3000,\"2026-08\":3000,\"2026-09\":3000,\"2026-10\":3000,\"2026-11\":3000,\"2026-12\":3000}},{\"id\":\"andres\",\"nombre\":\"Andres\",\"pagos\":{\"2022-01\":0,\"2022-02\":0,\"2022-03\":3000,\"2022-04\":3000,\"2022-05\":3000,\"2022-06\":3000,\"2022-07\":3000,\"2022-08\":3000,\"2022-09\":3000,\"2022-10\":3000,\"2022-11\":3000,\"2022-12\":3000,\"2023-01\":3000,\"2023-02\":3000,\"2023-03\":3000,\"2023-04\":3000,\"2023-05\":3000,\"2023-06\":3000,\"2023-07\":3000,\"2023-08\":3000,\"2023-09\":3000,\"2023-10\":3000,\"2023-11\":3000,\"2023-12\":3000,\"2024-01\":0,\"2024-02\":0,\"2024-03\":0,\"2024-04\":3000,\"2024-05\":3000,\"2024-06\":3000,\"2024-07\":3000,\"2024-08\":3000,\"2024-09\":3000,\"2024-10\":3000,\"2024-11\":3000,\"2024-12\":3000,\"2025-03\":3000,\"2025-04\":3000,\"2025-05\":3000,\"2025-06\":3000,\"2025-07\":3000,\"2025-08\":3000,\"2025-09\":3000,\"2025-10\":3000,\"2025-11\":3000,\"2025-12\":3000,\"2026-03\":3000,\"2026-04\":3000,\"2026-05\":3000,\"2026-06\":3000,\"2026-07\":3000,\"2026-08\":3000,\"2026-09\":3000,\"2026-10\":3000,\"2026-11\":3000,\"2026-12\":3000}},{\"id\":\"billy\",\"nombre\":\"Billy\",\"pagos\":{\"2023-01\":0,\"2023-02\":0,\"2023-03\":0,\"2023-04\":0,\"2023-05\":0,\"2023-06\":0,\"2023-07\":0,\"2023-08\":0,\"2023-09\":0,\"2023-10\":0,\"2023-11\":0,\"2023-12\":0,\"2024-04\":0,\"2024-05\":0,\"2024-06\":0,\"2024-07\":0,\"2024-08\":0,\"2024-09\":0,\"2024-10\":0,\"2024-11\":0,\"2024-12\":0,\"2025-03\":3000,\"2025-04\":3000,\"2025-05\":3000,\"2025-06\":3000,\"2025-07\":3000,\"2025-08\":3000,\"2025-09\":3000,\"2025-10\":3000,\"2025-11\":3000,\"2025-12\":3000,\"2026-03\":3000,\"2026-04\":3000,\"2026-05\":3000,\"2026-06\":3000,\"2026-07\":3000,\"2026-08\":3000,\"2026-09\":3000,\"2026-10\":3000,\"2026-11\":3000,\"2026-12\":3000}},{\"id\":\"carlos\",\"nombre\":\"Carlos\",\"pagos\":{\"2022-01\":0,\"2022-02\":0,\"2022-03\":3000,\"2022-04\":3000,\"2022-05\":3000,\"2022-06\":3000,\"2022-07\":3000,\"2022-08\":3000,\"2022-09\":3000,\"2022-10\":3000,\"2022-11\":3000,\"2022-12\":3000,\"2023-01\":3000,\"2023-02\":3000,\"2023-03\":3000,\"2023-04\":3000,\"2023-05\":3000,\"2023-06\":3000,\"2023-07\":3000,\"2023-08\":3000,\"2023-09\":3000,\"2023-10\":3000,\"2023-11\":3000,\"2023-12\":3000,\"2024-01\":0,\"2024-02\":0,\"2024-03\":0,\"2024-04\":3000,\"2024-05\":3000,\"2024-06\":3000,\"2024-07\":3000,\"2024-08\":3000,\"2024-09\":3000,\"2024-10\":3000,\"2024-11\":3000,\"2024-12\":3000,\"2025-03\":3000,\"2025-04\":3000,\"2025-05\":3000,\"2025-06\":3000,\"2025-07\":3000,\"2025-08\":3000,\"2025-09\":3000,\"2025-10\":3000,\"2025-11\":3000,\"2025-12\":3000,\"2026-03\":3000,\"2026-04\":3000,\"2026-05\":3000,\"2026-06\":3000,\"2026-07\":3000,\"2026-08\":3000,\"2026-09\":3000,\"2026-10\":3000,\"2026-11\":3000,\"2026-12\":3000}},{\"id\":\"edgar\",\"nombre\":\"Edgar\",\"pagos\":{\"2022-01\":0,\"2022-02\":0,\"2022-03\":3000,\"2022-04\":3000,\"2022-05\":3000,\"2022-06\":3000,\"2022-07\":3000,\"2022-08\":3000,\"2022-09\":3000,\"2022-10\":3000,\"2022-11\":3000,\"2022-12\":3000,\"2023-01\":3000,\"2023-02\":3000,\"2023-03\":3000,\"2023-04\":3000,\"2023-05\":3000,\"2023-06\":3000,\"2023-07\":3000,\"2023-08\":3000,\"2023-09\":3000,\"2023-10\":3000,\"2023-11\":3000,\"2023-12\":3000,\"2024-01\":0,\"2024-02\":0,\"2024-03\":0,\"2024-04\":3000,\"2024-05\":3000,\"2024-06\":3000,\"2024-07\":3000,\"2024-08\":3000,\"2024-09\":3000,\"2024-10\":3000,\"2024-11\":3000,\"2024-12\":3000,\"2025-03\":3000,\"2025-04\":3000,\"2025-05\":3000,\"2025-06\":3000,\"2025-07\":3000,\"2025-08\":3000,\"2025-09\":3000,\"2025-10\":3000,\"2025-11\":3000,\"2025-12\":3000,\"2026-03\":3000,\"2026-04\":3000,\"2026-05\":3000,\"2026-06\":3000,\"2026-07\":3000,\"2026-08\":3000,\"2026-09\":3000,\"2026-10\":3000,\"2026-11\":3000,\"2026-12\":3000}},{\"id\":\"glenda\",\"nombre\":\"Glenda\",\"pagos\":{\"2022-01\":0,\"2022-02\":0,\"2022-03\":3000,\"2022-04\":3000,\"2022-05\":3000,\"2022-06\":3000,\"2022-07\":3000,\"2022-08\":3000,\"2022-09\":3000,\"2022-10\":3000,\"2022-11\":3000,\"2022-12\":3000,\"2023-01\":3000,\"2023-02\":3000,\"2023-03\":3000,\"2023-04\":3000,\"2023-05\":3000,\"2023-06\":3000,\"2023-07\":3000,\"2023-08\":3000,\"2023-09\":3000,\"2023-10\":3000,\"2023-11\":3000,\"2023-12\":3000,\"2024-01\":0,\"2024-02\":0,\"2024-03\":0,\"2024-04\":3000,\"2024-05\":3000,\"2024-06\":3000,\"2024-07\":3000,\"2024-08\":3000,\"2024-09\":3000,\"2024-10\":3000,\"2024-11\":3000,\"2024-12\":3000,\"2025-03\":3000,\"2025-04\":3000,\"2025-05\":3000,\"2025-06\":3000,\"2025-07\":3000,\"2025-08\":3000,\"2025-09\":3000,\"2025-10\":3000,\"2025-11\":3000,\"2025-12\":3000,\"2026-03\":3000,\"2026-04\":3000,\"2026-05\":3000,\"2026-06\":3000,\"2026-07\":3000,\"2026-08\":3000,\"2026-09\":3000,\"2026-10\":3000,\"2026-11\":3000,\"2026-12\":3000}},{\"id\":\"guillermo\",\"nombre\":\"Guillermo\",\"pagos\":{\"2022-01\":0,\"2022-02\":0,\"2022-03\":0,\"2022-04\":0,\"2022-05\":3000,\"2022-06\":3000,\"2022-07\":3000,\"2022-08\":3000,\"2022-09\":3000,\"2022-10\":3000,\"2022-11\":3000,\"2022-12\":3000,\"2023-01\":3000,\"2023-02\":3000,\"2023-03\":3000,\"2023-04\":3000,\"2023-05\":3000,\"2023-06\":3000,\"2023-07\":3000,\"2023-08\":3000,\"2023-09\":3000,\"2023-10\":3000,\"2023-11\":3000,\"2023-12\":3000,\"2024-01\":0,\"2024-02\":0,\"2024-03\":0,\"2024-04\":3000,\"2024-05\":3000,\"2024-06\":3000,\"2024-07\":3000,\"2024-08\":3000,\"2024-09\":3000,\"2024-10\":3000,\"2024-11\":3000,\"2024-12\":3000,\"2025-03\":3000,\"2025-04\":3000,\"2025-05\":3000,\"2025-06\":3000,\"2025-07\":3000,\"2025-08\":3000,\"2025-09\":3000,\"2025-10\":3000,\"2025-11\":3000,\"2025-12\":3000,\"2026-03\":3000,\"2026-04\":3000,\"2026-05\":3000,\"2026-06\":3000,\"2026-07\":3000,\"2026-08\":3000,\"2026-09\":3000,\"2026-10\":3000,\"2026-11\":3000,\"2026-12\":3000}},{\"id\":\"harb\",\"nombre\":\"Harb\",\"pagos\":{\"2022-01\":0,\"2022-02\":0,\"2022-03\":3000,\"2022-04\":3000,\"2022-05\":3000,\"2022-06\":3000,\"2022-07\":3000,\"2022-08\":3000,\"2022-09\":3000,\"2022-10\":3000,\"2022-11\":3000,\"2022-12\":3000,\"2023-01\":3000,\"2023-02\":3000,\"2023-03\":3000,\"2023-04\":3000,\"2023-05\":3000,\"2023-06\":3000,\"2023-07\":3000,\"2023-08\":3000,\"2023-09\":3000,\"2023-10\":3000,\"2023-11\":3000,\"2023-12\":3000,\"2024-01\":0,\"2024-02\":0,\"2024-03\":0,\"2024-04\":3000,\"2024-05\":3000,\"2024-06\":3000,\"2024-07\":3000,\"2024-08\":3000,\"2024-09\":3000,\"2024-10\":3000,\"2024-11\":3000,\"2024-12\":3000,\"2025-03\":3000,\"2025-04\":3000,\"2025-05\":3000,\"2025-06\":3000,\"2025-07\":3000,\"2025-08\":3000,\"2025-09\":3000,\"2025-10\":3000,\"2025-11\":3000,\"2025-12\":3000,\"2026-03\":3000,\"2026-04\":3000,\"2026-05\":3000,\"2026-06\":3000,\"2026-07\":3000}},{\"id\":\"harry\",\"nombre\":\"Harry\",\"pagos\":{\"2025-03\":0,\"2025-04\":0,\"2025-05\":3000,\"2025-06\":3000,\"2025-07\":3000,\"2025-08\":3000,\"2025-09\":3000,\"2025-10\":3000,\"2025-11\":3000,\"2025-12\":3000}},{\"id\":\"joan\",\"nombre\":\"Joan\",\"pagos\":{\"2022-01\":0,\"2022-02\":0,\"2022-03\":0,\"2022-04\":0,\"2022-05\":0,\"2022-06\":0,\"2022-07\":0,\"2022-08\":0,\"2022-09\":0,\"2022-10\":0,\"2022-11\":0,\"2022-12\":0,\"2023-01\":0,\"2023-02\":0,\"2023-03\":0,\"2023-04\":3000,\"2023-05\":3000,\"2023-06\":3000,\"2023-07\":3000,\"2023-08\":3000,\"2023-09\":3000,\"2023-10\":3000,\"2023-11\":3000,\"2023-12\":3000,\"2024-01\":0,\"2024-02\":0,\"2024-03\":0,\"2024-04\":3000,\"2024-05\":3000,\"2024-06\":3000,\"2024-07\":3000,\"2024-08\":3000,\"2024-09\":3000,\"2024-10\":3000,\"2024-11\":3000,\"2024-12\":3000,\"2025-03\":3000,\"2025-04\":3000,\"2025-05\":3000,\"2025-06\":3000,\"2025-07\":3000,\"2025-08\":3000,\"2025-09\":3000,\"2025-10\":3000,\"2025-11\":3000,\"2025-12\":3000}},{\"id\":\"julio\",\"nombre\":\"Julio\",\"pagos\":{\"2022-01\":0,\"2022-02\":0,\"2022-03\":3000,\"2022-04\":3000,\"2022-05\":3000,\"2022-06\":3000,\"2022-07\":3000,\"2022-08\":3000,\"2022-09\":3000,\"2022-10\":3000,\"2022-11\":3000,\"2022-12\":3000,\"2023-01\":3000,\"2023-02\":3000,\"2023-03\":3000,\"2023-04\":3000,\"2023-05\":3000,\"2023-06\":3000,\"2023-07\":3000,\"2023-08\":3000,\"2023-09\":3000,\"2023-10\":3000,\"2023-11\":3000,\"2023-12\":3000,\"2024-01\":0,\"2024-02\":0,\"2024-03\":0,\"2024-04\":3000,\"2024-05\":3000,\"2024-06\":3000,\"2024-07\":3000,\"2024-08\":3000,\"2024-09\":3000,\"2024-10\":3000,\"2024-11\":3000,\"2024-12\":3000,\"2025-03\":3000,\"2025-04\":3000,\"2025-05\":3000,\"2025-06\":3000,\"2025-07\":3000,\"2025-08\":3000,\"2025-09\":3000,\"2025-10\":3000,\"2025-11\":3000,\"2025-12\":3000,\"2026-03\":3000,\"2026-04\":3000,\"2026-05\":3000,\"2026-06\":3000,\"2026-07\":3000,\"2026-08\":3000,\"2026-09\":3000,\"2026-10\":3000,\"2026-11\":3000,\"2026-12\":3000}},{\"id\":\"kari\",\"nombre\":\"Kari\",\"pagos\":{\"2024-04\":0,\"2024-05\":0,\"2024-06\":0,\"2024-07\":0,\"2024-08\":0,\"2024-09\":0,\"2024-10\":0,\"2024-11\":0,\"2024-12\":0,\"2025-03\":3000,\"2025-04\":3000,\"2025-05\":3000,\"2025-06\":3000,\"2025-07\":3000,\"2025-08\":3000,\"2025-09\":3000,\"2025-10\":3000,\"2025-11\":3000,\"2025-12\":3000,\"2026-03\":3000,\"2026-04\":3000,\"2026-05\":3000,\"2026-06\":3000,\"2026-07\":3000,\"2026-08\":3000,\"2026-09\":3000,\"2026-10\":3000,\"2026-11\":3000,\"2026-12\":3000}},{\"id\":\"kc\",\"nombre\":\"KC\",\"pagos\":{\"2022-01\":0,\"2022-02\":0,\"2022-03\":3000,\"2022-04\":3000,\"2022-05\":3000,\"2022-06\":3000,\"2022-07\":3000,\"2022-08\":3000,\"2022-09\":3000,\"2022-10\":3000,\"2022-11\":3000,\"2022-12\":3000,\"2023-01\":3000,\"2023-02\":3000,\"2023-03\":3000,\"2023-04\":3000,\"2023-05\":3000,\"2023-06\":3000,\"2023-07\":3000,\"2023-08\":3000,\"2023-09\":3000,\"2023-10\":3000,\"2023-11\":3000,\"2023-12\":3000,\"2024-01\":0,\"2024-02\":0,\"2024-03\":0,\"2024-04\":3000,\"2024-05\":3000,\"2024-06\":3000,\"2024-07\":3000,\"2024-08\":3000,\"2024-09\":3000,\"2024-10\":3000,\"2024-11\":3000,\"2024-12\":3000,\"2025-03\":3000,\"2025-04\":3000,\"2025-05\":3000,\"2025-06\":3000,\"2025-07\":3000,\"2025-08\":3000,\"2025-09\":3000,\"2025-10\":3000,\"2025-11\":3000,\"2025-12\":3000,\"2026-03\":3000,\"2026-04\":3000,\"2026-05\":3000,\"2026-06\":3000,\"2026-07\":3000,\"2026-08\":3000,\"2026-09\":3000,\"2026-10\":3000,\"2026-11\":3000,\"2026-12\":3000}},{\"id\":\"lander\",\"nombre\":\"Lander\",\"pagos\":{\"2022-01\":0,\"2022-02\":0,\"2022-03\":3000,\"2022-04\":3000,\"2022-05\":3000,\"2022-06\":3000,\"2022-07\":3000,\"2022-08\":3000,\"2022-09\":3000,\"2022-10\":3000,\"2022-11\":3000,\"2022-12\":3000,\"2023-01\":3000,\"2023-02\":3000,\"2023-03\":3000,\"2023-04\":3000,\"2023-05\":3000,\"2023-06\":3000,\"2023-07\":3000,\"2023-08\":3000,\"2023-09\":3000,\"2023-10\":3000,\"2023-11\":3000,\"2023-12\":3000,\"2024-01\":0,\"2024-02\":0,\"2024-03\":0,\"2024-04\":3000,\"2024-05\":3000,\"2024-06\":3000,\"2024-07\":3000,\"2024-08\":3000,\"2024-09\":3000,\"2024-10\":3000,\"2024-11\":3000,\"2024-12\":3000,\"2025-03\":3000,\"2025-04\":3000,\"2025-05\":3000,\"2025-06\":3000,\"2025-07\":3000,\"2025-08\":3000,\"2025-09\":3000,\"2025-10\":3000,\"2025-11\":3000,\"2025-12\":3000,\"2026-03\":3000,\"2026-04\":3000,\"2026-05\":3000,\"2026-06\":3000,\"2026-07\":3000,\"2026-08\":3000,\"2026-09\":3000,\"2026-10\":3000,\"2026-11\":3000,\"2026-12\":3000}},{\"id\":\"les\",\"nombre\":\"Les\",\"pagos\":{\"2022-01\":0,\"2022-02\":0,\"2022-03\":3000,\"2022-04\":3000,\"2022-05\":3000,\"2022-06\":3000,\"2022-07\":3000,\"2022-08\":3000,\"2022-09\":3000,\"2022-10\":3000,\"2022-11\":3000,\"2022-12\":3000,\"2023-01\":3000,\"2023-02\":3000,\"2023-03\":3000,\"2023-04\":3000,\"2023-05\":3000,\"2023-06\":3000,\"2023-07\":3000,\"2023-08\":3000,\"2023-09\":3000,\"2023-10\":3000,\"2023-11\":3000,\"2023-12\":3000,\"2024-01\":0,\"2024-02\":0,\"2024-03\":0,\"2024-04\":3000,\"2024-05\":3000,\"2024-06\":3000,\"2024-07\":3000,\"2024-08\":3000,\"2024-09\":3000,\"2024-10\":3000,\"2024-11\":3000,\"2024-12\":3000,\"2025-03\":3000,\"2025-04\":3000,\"2025-05\":3000,\"2025-06\":3000,\"2025-07\":3000,\"2025-08\":3000,\"2025-09\":3000,\"2025-10\":3000,\"2025-11\":3000,\"2025-12\":3000,\"2026-03\":3000,\"2026-04\":3000,\"2026-05\":3000,\"2026-06\":3000,\"2026-07\":3000,\"2026-08\":3000,\"2026-09\":3000,\"2026-10\":3000,\"2026-11\":3000,\"2026-12\":3000}},{\"id\":\"meli\",\"nombre\":\"Meli\",\"pagos\":{\"2022-01\":0,\"2022-02\":0,\"2022-03\":3000,\"2022-04\":3000,\"2022-05\":3000,\"2022-06\":3000,\"2022-07\":3000,\"2022-08\":3000,\"2022-09\":3000,\"2022-10\":3000,\"2022-11\":3000,\"2022-12\":3000,\"2023-01\":3000,\"2023-02\":3000,\"2023-03\":3000,\"2023-04\":3000,\"2023-05\":3000,\"2023-06\":3000,\"2023-07\":3000,\"2023-08\":3000,\"2023-09\":3000,\"2023-10\":3000,\"2023-11\":3000,\"2023-12\":3000,\"2024-01\":0,\"2024-02\":0,\"2024-03\":0,\"2024-04\":3000,\"2024-05\":3000,\"2024-06\":3000,\"2024-07\":3000,\"2024-08\":3000,\"2024-09\":3000,\"2024-10\":3000,\"2024-11\":3000,\"2024-12\":3000,\"2025-03\":3000,\"2025-04\":3000,\"2025-05\":3000,\"2025-06\":3000,\"2025-07\":3000,\"2025-08\":3000,\"2025-09\":3000,\"2025-10\":3000,\"2025-11\":3000,\"2025-12\":3000,\"2026-03\":3000,\"2026-04\":3000,\"2026-05\":3000,\"2026-06\":3000,\"2026-07\":3000,\"2026-08\":3000,\"2026-09\":3000,\"2026-10\":3000,\"2026-11\":3000,\"2026-12\":3000}},{\"id\":\"miguel\",\"nombre\":\"Miguel\",\"pagos\":{\"2022-01\":0,\"2022-02\":0,\"2022-03\":3000,\"2022-04\":3000,\"2022-05\":3000,\"2022-06\":3000,\"2022-07\":3000,\"2022-08\":3000,\"2022-09\":3000,\"2022-10\":3000,\"2022-11\":3000,\"2022-12\":3000,\"2023-01\":3000,\"2023-02\":3000,\"2023-03\":3000,\"2023-04\":3000,\"2023-05\":3000,\"2023-06\":3000,\"2023-07\":3000,\"2023-08\":3000,\"2023-09\":3000,\"2023-10\":3000,\"2023-11\":3000,\"2023-12\":3000,\"2024-01\":0,\"2024-02\":0,\"2024-03\":0,\"2024-04\":3000,\"2024-05\":3000,\"2024-06\":3000,\"2024-07\":3000,\"2024-08\":3000,\"2024-09\":3000,\"2024-10\":3000,\"2024-11\":3000,\"2024-12\":3000,\"2025-03\":3000,\"2025-04\":3000,\"2025-05\":3000,\"2025-06\":3000,\"2025-07\":3000,\"2025-08\":3000,\"2025-09\":3000,\"2025-10\":3000,\"2025-11\":3000,\"2025-12\":3000}},{\"id\":\"nadia\",\"nombre\":\"Nadia\",\"pagos\":{\"2022-01\":0,\"2022-02\":0,\"2022-03\":3000,\"2022-04\":3000,\"2022-05\":3000,\"2022-06\":3000,\"2022-07\":3000,\"2022-08\":3000,\"2022-09\":3000,\"2022-10\":3000,\"2022-11\":3000,\"2022-12\":3000,\"2023-01\":3000,\"2023-02\":3000,\"2023-03\":3000,\"2023-04\":3000,\"2023-05\":3000,\"2023-06\":3000,\"2023-07\":3000,\"2023-08\":3000,\"2023-09\":3000,\"2023-10\":3000,\"2023-11\":3000,\"2023-12\":3000,\"2024-01\":0,\"2024-02\":0,\"2024-03\":0,\"2024-04\":3000,\"2024-05\":3000,\"2024-06\":3000,\"2024-07\":3000,\"2024-08\":3000,\"2024-09\":3000,\"2024-10\":3000,\"2024-11\":3000,\"2024-12\":3000,\"2025-03\":3000,\"2025-04\":3000,\"2025-05\":3000,\"2025-06\":3000,\"2025-07\":3000,\"2025-08\":3000,\"2025-09\":3000,\"2025-10\":3000,\"2025-11\":3000,\"2025-12\":3000,\"2026-03\":3000,\"2026-04\":3000,\"2026-05\":3000,\"2026-06\":3000,\"2026-07\":3000,\"2026-08\":3000,\"2026-09\":3000,\"2026-10\":3000,\"2026-11\":3000,\"2026-12\":3000}},{\"id\":\"pancho\",\"nombre\":\"Pancho\",\"pagos\":{\"2022-01\":0,\"2022-02\":0,\"2022-03\":3000,\"2022-04\":3000,\"2022-05\":3000,\"2022-06\":3000,\"2022-07\":3000,\"2022-08\":3000,\"2022-09\":3000,\"2022-10\":3000,\"2022-11\":3000,\"2022-12\":3000,\"2023-01\":3000,\"2023-02\":3000,\"2023-03\":3000,\"2023-04\":3000,\"2023-05\":3000,\"2023-06\":3000,\"2023-07\":3000,\"2023-08\":3000,\"2023-09\":3000,\"2023-10\":3000,\"2023-11\":3000,\"2023-12\":3000,\"2024-01\":0,\"2024-02\":0,\"2024-03\":0,\"2024-04\":3000,\"2024-05\":3000,\"2024-06\":3000,\"2024-07\":3000,\"2024-08\":3000,\"2024-09\":3000,\"2024-10\":3000,\"2024-11\":3000,\"2024-12\":3000,\"2025-03\":3000,\"2025-04\":3000,\"2025-05\":3000,\"2025-06\":3000,\"2025-07\":3000,\"2025-08\":3000,\"2025-09\":3000,\"2025-10\":3000,\"2025-11\":3000,\"2025-12\":3000,\"2026-03\":3000,\"2026-04\":3000,\"2026-05\":3000,\"2026-06\":3000,\"2026-07\":3000,\"2026-08\":3000,\"2026-09\":3000,\"2026-10\":3000,\"2026-11\":3000,\"2026-12\":3000}},{\"id\":\"serrano\",\"nombre\":\"Serrano\",\"pagos\":{\"2022-01\":0,\"2022-02\":0,\"2022-03\":3000,\"2022-04\":3000,\"2022-05\":3000,\"2022-06\":3000,\"2022-07\":3000,\"2022-08\":3000,\"2022-09\":3000,\"2022-10\":3000,\"2022-11\":3000,\"2022-12\":3000,\"2023-01\":3000,\"2023-02\":3000,\"2023-03\":3000,\"2023-04\":3000,\"2023-05\":3000,\"2023-06\":3000,\"2023-07\":3000,\"2023-08\":3000,\"2023-09\":3000,\"2023-10\":3000,\"2023-11\":3000,\"2023-12\":3000,\"2024-01\":0,\"2024-02\":0,\"2024-03\":0,\"2024-04\":3000,\"2024-05\":3000,\"2024-06\":3000,\"2024-07\":3000,\"2024-08\":3000,\"2024-09\":3000,\"2024-10\":3000,\"2024-11\":3000,\"2024-12\":3000,\"2025-03\":3000,\"2025-04\":3000,\"2025-05\":3000,\"2025-06\":3000,\"2025-07\":3000,\"2025-08\":3000,\"2025-09\":3000,\"2025-10\":3000,\"2025-11\":3000,\"2025-12\":3000,\"2026-03\":3000,\"2026-04\":3000,\"2026-05\":3000,\"2026-06\":3000,\"2026-07\":3000,\"2026-08\":3000,\"2026-09\":3000,\"2026-10\":3000,\"2026-11\":3000,\"2026-12\":3000}},{\"id\":\"xelo\",\"nombre\":\"Xelo\",\"pagos\":{\"2022-01\":0,\"2022-02\":0,\"2024-01\":0,\"2024-02\":0,\"2024-03\":0,\"2024-04\":3000,\"2024-05\":3000,\"2024-06\":3000,\"2024-07\":3000,\"2024-08\":3000,\"2024-09\":3000,\"2024-10\":3000,\"2024-11\":3000,\"2024-12\":3000,\"2025-03\":3000,\"2025-04\":3000,\"2025-05\":3000,\"2025-06\":3000,\"2025-07\":3000,\"2025-08\":3000,\"2025-09\":3000,\"2025-10\":3000,\"2025-11\":3000,\"2025-12\":3000,\"2026-03\":3000,\"2026-04\":3000,\"2026-05\":3000,\"2026-06\":3000,\"2026-07\":3000,\"2026-08\":3000,\"2026-09\":3000,\"2026-10\":3000,\"2026-11\":3000,\"2026-12\":3000}}],\"ingresos\":{\"feeTorneo1\":{\"2022-01\":13000,\"2022-03\":14000,\"2022-04\":12000,\"2022-05\":14000,\"2022-06\":17000,\"2022-08\":13000,\"2022-09\":12000,\"2022-12\":12000,\"2023-01\":11000,\"2023-03\":10000,\"2023-05\":15000,\"2023-06\":15000,\"2023-09\":16000,\"2023-10\":12000,\"2024-04\":14000,\"2024-05\":18000,\"2024-06\":16000,\"2024-07\":14000,\"2024-08\":18000,\"2024-09\":12000,\"2024-10\":14000,\"2024-11\":18000,\"2024-12\":19000,\"2025-03\":13000,\"2025-04\":15000,\"2025-05\":19000,\"2025-06\":18000,\"2025-07\":18000,\"2025-08\":14000,\"2025-09\":17000,\"2025-10\":15000,\"2025-12\":17000,\"2026-04\":19000,\"2026-05\":16000,\"2026-06\":18000,\"2026-07\":13000,\"2026-08\":16000,\"2026-09\":20000,\"2026-10\":14000,\"2026-11\":15000},\"feeTorneo2\":{\"2022-04\":11000,\"2022-06\":16000,\"2023-05\":14000,\"2024-08\":17000,\"2024-10\":16000,\"2025-03\":15000,\"2026-06\":20000,\"2026-10\":16000},\"otrosIngresos\":{\"2022-05\":5000,\"2023-04\":5000}},\"gastos\":{\"tortasAsados\":{\"2022-03\":6500,\"2022-06\":76897,\"2023-01\":30685,\"2023-03\":149617,\"2023-05\":25990,\"2023-06\":23000,\"2023-10\":68000,\"2023-11\":282664,\"2024-05\":36000,\"2024-07\":27970,\"2024-10\":35900,\"2024-12\":421303,\"2025-03\":29410,\"2025-05\":34000,\"2025-06\":10000,\"2025-07\":38000,\"2025-12\":34000,\"2026-06\":55980,\"2026-08\":17500,\"2026-11\":52100,\"2026-12\":42990},\"premios\":{\"2022-06\":34486,\"2024-05\":20000,\"2024-06\":30000,\"2024-09\":20000,\"2024-10\":20000,\"2024-11\":20000,\"2024-12\":20000,\"2025-03\":20000,\"2025-05\":20000,\"2025-08\":20000,\"2025-09\":30000,\"2025-12\":20000,\"2026-06\":53990,\"2026-09\":20000,\"2026-11\":20000},\"gastoExtra\":{\"2022-04\":61970,\"2022-05\":12250,\"2022-06\":50000,\"2023-11\":45500,\"2025-12\":521335,\"2026-06\":160000}},\"eventos\":[{\"anio\":2023,\"titulo\":\"Fecha final 2023\",\"comensales\":15,\"items\":[{\"item\":\"Carne\",\"total\":37000},{\"item\":\"Compras Jumbo\",\"total\":174769},{\"item\":\"Premios\",\"total\":26895},{\"item\":\"Torta\",\"total\":44000}],\"total\":282664},{\"anio\":2024,\"titulo\":\"Fecha final 2024\",\"comensales\":20,\"items\":[{\"item\":\"Supermercado\",\"total\":309818},{\"item\":\"Tazones\",\"total\":24990},{\"item\":\"Galvano\",\"total\":34500},{\"item\":\"Morcilla\",\"total\":14360},{\"item\":\"Torta\",\"total\":37635}],\"total\":421303},{\"anio\":2025,\"titulo\":\"Fecha final 2025\",\"comensales\":17,\"items\":[{\"item\":\"Jumbo\",\"total\":203135},{\"item\":\"Regalos KC\",\"total\":73920},{\"item\":\"Galvano\",\"total\":36000},{\"item\":\"adotador USB-c\",\"total\":28900},{\"item\":\"Lider\",\"total\":63900},{\"item\":\"Reembolso Guille\",\"total\":50000},{\"item\":\"chipichipi\",\"total\":11790},{\"item\":\"Torta\",\"total\":36790},{\"item\":\"Hielo\",\"total\":7500},{\"item\":\"Marraquetas\",\"total\":9400}],\"total\":521335}]}");
+const FIN_MES_ABBR=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+const FIN_CATS_ING=[['feeTorneo1','Fee torneo 1'],['feeTorneo2','Fee torneo 2'],['otrosIngresos','Otros ingresos']];
+const FIN_CATS_GAS=[['tortasAsados','Tortas, asados y etc'],['premios','Premios'],['gastoExtra','Gasto extra']];
+function normFin(f){
+  if(!f||typeof f!=='object'||!Array.isArray(f.socios)) f=JSON.parse(JSON.stringify(FIN_SEED));
+  f.meses=Array.isArray(f.meses)&&f.meses.length?f.meses:FIN_SEED.meses.slice();
+  f.ingresos=Object.assign({feeTorneo1:{},feeTorneo2:{},otrosIngresos:{}},f.ingresos||{});
+  f.gastos=Object.assign({tortasAsados:{},premios:{},gastoExtra:{}},f.gastos||{});
+  if(!Array.isArray(f.eventos)) f.eventos=[];
+  if(typeof f.cuotaMensual!=='number') f.cuotaMensual=FIN_SEED.cuotaMensual;
+  if(typeof f.saldoInicial!=='number') f.saldoInicial=FIN_SEED.saldoInicial;
+  if(typeof f.ajuste!=='number') f.ajuste=0;
+  f.moneda=f.moneda||'CLP'; f.version=1; return f;
+}
+const finF=()=>state.finanzas;
+function finAnios(){return [...new Set(finF().meses.map(m=>m.slice(0,4)))].sort();}
+function finMesesDe(a){return finF().meses.filter(m=>m.slice(0,4)===String(a));}
+function finMesLabel(m){const p=m.split('-');return FIN_MES_ABBR[(+p[1])-1]+' '+p[0];}
+function finMesCorto(m){return FIN_MES_ABBR[(+m.split('-')[1])-1];}
+function finMoney(n){n=Math.round(n||0);const s=Math.abs(n).toLocaleString('es-CL');return (n<0?'−$':'$')+s;}
+function finNum(n){return n?finMoney(n).replace('$',''):'·';}
+function finCuotaMes(m){return finF().socios.reduce((t,s)=>t+(s.pagos[m]>0?s.pagos[m]:0),0);}
+function finIngMes(m){const I=finF().ingresos;return finCuotaMes(m)+(I.feeTorneo1[m]||0)+(I.feeTorneo2[m]||0)+(I.otrosIngresos[m]||0);}
+function finGasMes(m){const G=finF().gastos;return (G.tortasAsados[m]||0)+(G.premios[m]||0)+(G.gastoExtra[m]||0);}
+function finFlujoMes(m){return finIngMes(m)-finGasMes(m);}
+function finAcum(upto){let a=finF().saldoInicial;for(const m of finF().meses){a+=finFlujoMes(m);if(m===upto)return a;}return a;}
+function finSaldoActual(){return finF().saldoInicial+finF().meses.reduce((t,m)=>t+finFlujoMes(m),0)+(finF().ajuste||0);}
+function finToggleCuota(sid,mes){const s=finF().socios.find(x=>x.id===sid);if(!s)return;const v=s.pagos[mes],q=finF().cuotaMensual;
+  if(v===undefined)s.pagos[mes]=q; else if(v>0)s.pagos[mes]=0; else delete s.pagos[mes];}
+function finSetRow(row,mes,val){const n=Math.round(parseFloat(String(val).replace(/[^\d.-]/g,''))||0);
+  const grp=finF().ingresos[row]?finF().ingresos:(finF().gastos[row]?finF().gastos:null); if(!grp)return;
+  if(n>0)grp[row][mes]=Math.abs(n); else delete grp[row][mes];}
+function finSetField(f,val){const n=Math.round(parseFloat(String(val).replace(/[^\d.-]/g,''))||0);
+  if(f==='ajuste')finF().ajuste=n; else if(f==='cuotaMensual')finF().cuotaMensual=Math.max(0,n); else if(f==='saldoInicial')finF().saldoInicial=n;}
+function finAddSocio(nm){const base=nm.normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^A-Za-z0-9]+/g,'-').replace(/^-|-$/g,'').toLowerCase()||'socio';
+  let id=base,i=2;while(finF().socios.some(s=>s.id===id))id=base+'-'+(i++);finF().socios.push({id,nombre:nm,pagos:{}});}
+function finAddMes(){const ms=finF().meses,last=ms[ms.length-1]||'2026-12';let p=last.split('-').map(Number),y=p[0],m=p[1]+1;if(m>12){m=1;y++;}
+  const k=y+'-'+String(m).padStart(2,'0');if(!ms.includes(k)){ms.push(k);ms.sort();}}
+function finCuotaCell(s,m,ed){const v=s.pagos[m];let cls,txt,ti;
+  if(v===undefined){cls='fc-na';txt='—';ti='No corresponde';}
+  else if(v>0){cls='fc-ok';txt='✓';ti='Pagó '+finMoney(v);}
+  else{cls='fc-no';txt='✗';ti='No pagó';}
+  return ed?`<td class="fc ${cls}" data-act="finCuota" data-sid="${s.id}" data-mes="${m}" title="${ti}" role="button" tabindex="0">${txt}</td>`
+           :`<td class="fc ${cls}" title="${ti}">${txt}</td>`;}
+function vFinanzas(){
+  const anios=finAnios(); if(!ui.finAnio||!anios.includes(ui.finAnio))ui.finAnio=anios[anios.length-1];
+  const back=`<nav class="levels"><button class="lv" data-act="cat" data-id="">← Torneo</button></nav>`;
+  const tabsDef=editable?[['cuotas','Cuotas'],['flujo','Flujo de caja'],['cuentas','Cuentas del club']]:[['cuotas','Cuotas']];
+  if(!tabsDef.some(t=>t[0]===ui.finTab))ui.finTab='cuotas';
+  const subtabs=editable?`<div class="tabs fintabs" role="tablist">${tabsDef.map(([k,t])=>`<button class="tab" role="tab" aria-selected="${ui.finTab===k}" data-act="finTab" data-id="${k}"><b>${t}</b></button>`).join('')}</div>`:'';
+  const yrSel=`<div class="seg finyr">${anios.map(a=>`<button data-act="finAnio" data-id="${a}" aria-pressed="${ui.finAnio===a}">${a}</button>`).join('')}</div>`;
+  let body;
+  if(ui.finTab==='flujo'&&editable)body=finFlujoView(yrSel);
+  else if(ui.finTab==='cuentas'&&editable)body=finCuentasView();
+  else body=finCuotasView(yrSel);
+  return `${back}${subtabs}${body}`;
+}
+function finCuotasView(yrSel){
+  const F=finF(),a=ui.finAnio,ms=finMesesDe(a),ed=editable;
+  const head=`<tr><th class="lft">Socio</th>${ms.map(m=>`<th>${finMesCorto(m)}</th>`).join('')}<th>Pagó</th></tr>`;
+  const socios=F.socios.slice().sort((x,y)=>x.nombre.localeCompare(y.nombre,'es'));
+  const rows=socios.map(s=>{let ap=0,pg=0;
+    const cells=ms.map(m=>{const v=s.pagos[m];if(v!==undefined){ap++;if(v>0)pg++;}return finCuotaCell(s,m,ed);}).join('');
+    const del=ed?`<button class="x" data-act="finDelSocio" data-id="${s.id}" title="Quitar socio" aria-label="Quitar ${esc(s.nombre)}">×</button>`:'';
+    const name=ed?`<input class="inp fcname" data-finsoc="${s.id}" value="${esc(s.nombre)}" aria-label="Nombre del socio">${del}`:esc(s.nombre);
+    return `<tr><td class="lft fcn">${name}</td>${cells}<td class="fcr">${ap?pg+'/'+ap:'—'}</td></tr>`;}).join('');
+  const totCells=ms.map(m=>`<td>${finNum(finCuotaMes(m))}</td>`).join('');
+  const totRow=`<tr class="fctot"><td class="lft">Total cuotas</td>${totCells}<td>${finNum(ms.reduce((t,m)=>t+finCuotaMes(m),0))}</td></tr>`;
+  const extra=ed?`<div class="row"><input id="finNuevoSocio" class="inp" style="max-width:15rem" placeholder="Nombre del socio" aria-label="Nombre del nuevo socio"><button class="btn ghost small" data-act="finAddSocio">+ Agregar socio</button><button class="btn ghost small" data-act="finAddMes">+ Agregar mes</button></div>`:'';
+  const hint=ed?'Toca una celda para marcar <b>✓ pagó</b>, <b>✗ no pagó</b> o <b>— no corresponde</b>. La columna “Pagó” cuenta meses pagados sobre los que corresponden.'
+               :'Estado de las cuotas de cada socio. ✓ pagó · ✗ no pagó · — no corresponde.';
+  return `<section class="box"><div class="gh"><h2>Cuotas ${a}</h2>${yrSel}</div><p class="hint">${hint}</p>
+    <div class="scroll"><table class="fintab"><thead>${head}</thead><tbody>${rows}${totRow}</tbody></table></div>${extra}</section>`;
+}
+function finFlujoView(yrSel){
+  const F=finF(),a=ui.finAnio,ms=finMesesDe(a);
+  const head=`<tr><th class="lft">Concepto</th>${ms.map(m=>`<th>${finMesCorto(m)}</th>`).join('')}<th>Año</th></tr>`;
+  const cuotaRow=`<tr><td class="lft">Cuotas</td>${ms.map(m=>`<td>${finNum(finCuotaMes(m))}</td>`).join('')}<td>${finNum(ms.reduce((t,m)=>t+finCuotaMes(m),0))}</td></tr>`;
+  const ingRows=FIN_CATS_ING.map(([k,l])=>{const cells=ms.map(m=>`<td><input class="inp finrow-inp" inputmode="numeric" data-finrow="${k}" data-mes="${m}" value="${F.ingresos[k][m]||''}" placeholder="0" aria-label="${l} ${finMesLabel(m)}"${dis()}></td>`).join('');
+    return `<tr><td class="lft">${l}</td>${cells}<td>${finNum(ms.reduce((t,m)=>t+(F.ingresos[k][m]||0),0))}</td></tr>`;}).join('');
+  const totIng=`<tr class="sum"><td class="lft">Total ingresos</td>${ms.map(m=>`<td>${finNum(finIngMes(m))}</td>`).join('')}<td>${finNum(ms.reduce((t,m)=>t+finIngMes(m),0))}</td></tr>`;
+  const gasRows=FIN_CATS_GAS.map(([k,l])=>{const cells=ms.map(m=>`<td><input class="inp finrow-inp" inputmode="numeric" data-finrow="${k}" data-mes="${m}" value="${F.gastos[k][m]||''}" placeholder="0" aria-label="${l} ${finMesLabel(m)}"${dis()}></td>`).join('');
+    const tot=ms.reduce((t,m)=>t+(F.gastos[k][m]||0),0);
+    return `<tr><td class="lft">${l}</td>${cells}<td class="neg">${tot?'−'+finNum(tot):'·'}</td></tr>`;}).join('');
+  const totGas=`<tr class="sum"><td class="lft">Total gastos</td>${ms.map(m=>{const g=finGasMes(m);return `<td class="neg">${g?'−'+finNum(g):'·'}</td>`;}).join('')}<td class="neg">${(()=>{const g=ms.reduce((t,m)=>t+finGasMes(m),0);return g?'−'+finNum(g):'·';})()}</td></tr>`;
+  const flujo=`<tr class="big"><td class="lft">Flujo del mes</td>${ms.map(m=>{const f=finFlujoMes(m);return `<td class="${f<0?'neg':'pos'}">${finNum(f)}</td>`;}).join('')}<td>${finNum(ms.reduce((t,m)=>t+finFlujoMes(m),0))}</td></tr>`;
+  const acum=`<tr class="big"><td class="lft">Saldo acumulado</td>${ms.map(m=>`<td>${finNum(finAcum(m))}</td>`).join('')}<td>${finNum(finAcum(ms[ms.length-1]))}</td></tr>`;
+  return `<section class="box"><div class="gh"><h2>Flujo de caja ${a}</h2>${yrSel}</div>
+    <p class="hint">Edita los montos de ingresos y gastos; las cuotas, los totales y el saldo se calculan solos. Los gastos se anotan en positivo (se muestran en rojo).</p>
+    <div class="scroll"><table class="fintab finflux"><thead>${head}</thead><tbody>${cuotaRow}${ingRows}${totIng}${gasRows}${totGas}${flujo}${acum}</tbody></table></div>
+    <div class="row"><button class="btn ghost small" data-act="finAddMes">+ Agregar mes</button></div></section>`;
+}
+function finCuentasView(){
+  const F=finF(),anios=finAnios();
+  const saldo=finSaldoActual(),sumaMov=F.saldoInicial+F.meses.reduce((t,m)=>t+finFlujoMes(m),0);
+  const totIng=F.meses.reduce((t,m)=>t+finIngMes(m),0),totGas=F.meses.reduce((t,m)=>t+finGasMes(m),0);
+  const cards=`<div class="fincards">
+    <div class="fincard"><span>Saldo actual</span><div class="big" style="color:var(--gold-hi)">${finMoney(saldo)}</div></div>
+    <div class="fincard"><span>Ingresos históricos</span><div class="big" style="color:var(--good)">${finMoney(totIng)}</div></div>
+    <div class="fincard"><span>Gastos históricos</span><div class="big" style="color:var(--bad)">${finMoney(-totGas)}</div></div>
+    <div class="fincard"><span>Socios</span><div class="big">${F.socios.length}</div></div></div>`;
+  const yrRows=anios.map(a=>{const ms=finMesesDe(a),ing=ms.reduce((t,m)=>t+finIngMes(m),0),gas=ms.reduce((t,m)=>t+finGasMes(m),0),fl=ing-gas;
+    return `<tr><td class="lft">${a}</td><td class="pos">${finNum(ing)}</td><td class="neg">${gas?'−'+finNum(gas):'·'}</td><td class="${fl<0?'neg':'pos'}">${finNum(fl)}</td><td>${finNum(finAcum(ms[ms.length-1]))}</td></tr>`;}).join('');
+  const yrTable=`<section class="box"><h2>Resumen por año</h2><div class="scroll"><table class="fintab finflux"><thead><tr><th class="lft">Año</th><th>Ingresos</th><th>Gastos</th><th>Flujo neto</th><th>Saldo fin de año</th></tr></thead><tbody>${yrRows}</tbody></table></div></section>`;
+  const ajuste=`<section class="box"><h2>Ajustes</h2><div class="grid3">
+    <div class="field"><label for="finCuotaMensual">Cuota mensual ($)</label><input id="finCuotaMensual" class="inp" inputmode="numeric" data-finset="cuotaMensual" value="${F.cuotaMensual}"${dis()}></div>
+    <div class="field"><label for="finSaldoIni">Saldo inicial ($)</label><input id="finSaldoIni" class="inp" inputmode="numeric" data-finset="saldoInicial" value="${F.saldoInicial}"${dis()}></div>
+    <div class="field"><label for="finAjuste">Ajuste de saldo ($)</label><input id="finAjuste" class="inp" inputmode="numeric" data-finset="ajuste" value="${F.ajuste||0}"${dis()}></div></div>
+    <p class="hint">El “saldo inicial” es lo acumulado antes de 2022 (${finMoney(F.saldoInicial)}). El “ajuste” se suma al saldo actual para cuadrarlo con el saldo real de la cuenta.</p></section>`;
+  let evBox='';
+  if(F.eventos&&F.eventos.length)evBox=`<section class="box"><h2>Cenas de fin de año</h2><div class="scroll"><table class="fintab finflux"><thead><tr><th class="lft">Año</th><th class="lft">Detalle</th><th>Comensales</th><th>Total</th></tr></thead><tbody>${F.eventos.slice().sort((x,y)=>x.anio-y.anio).map(e=>`<tr><td class="lft">${e.anio}</td><td class="lft">${(e.items||[]).map(i=>esc(i.item)).join(', ')||'—'}</td><td>${e.comensales||'—'}</td><td class="neg">−${finNum(e.total)}</td></tr>`).join('')}</tbody></table></div></section>`;
+  const note=`<p class="finnote">Nota: la planilla original mostraba un saldo final de $762.403, pero la suma real de todos los movimientos da ${finMoney(sumaMov)} (la fila “Flujo Acumulado” del Excel tenía errores de fórmula en 2025–2026). Revisa contra el saldo real de la cuenta; si corresponde, usa el “Ajuste de saldo” para cuadrarlo.</p>`;
+  return `<section class="box"><div class="gh"><h2>Cuentas del club</h2></div>${cards}${note}</section>${yrTable}${ajuste}${evBox}`;
 }
 
 render(); initStore();
